@@ -28,6 +28,7 @@ import { ScrollToTop } from "@/components/ui/ScrollToTop";
 import { SITE_URL, IS_B2C_SITE } from "@/lib/site";
 import { AffiliateShareRow } from "@/components/affiliate/AffiliateShareRow";
 import { cleanDescriptionHtml, cleanDescriptionText } from "@/lib/product-description";
+import { getAutoDiscountRate } from "@/lib/autoDiscount";
 
 // Product detail skeleton component
 function ProductDetailSkeleton() {
@@ -218,9 +219,11 @@ export default function ProductDetail() {
 
   useEffect(() => {
     if (!product || !id) return;
-    const price = product.priceRange.minVariantPrice;
-    const availability = product.availableForSale !== false ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock';
     const firstVariant = product.variants.edges[0]?.node;
+    const price = firstVariant?.price || product.priceRange.minVariantPrice;
+    const discount = getAutoDiscountRate(firstVariant?.id);
+    const offerPrice = discount ? (parseFloat(price.amount) * (1 - discount)).toFixed(2) : price.amount;
+    const availability = product.availableForSale !== false ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock';
     const jsonLd = {
       '@context': 'https://schema.org/',
       '@type': 'Product',
@@ -235,7 +238,7 @@ export default function ProductDetail() {
         '@type': 'Offer',
         url: `${SITE_URL}/product/${id}`,
         priceCurrency: price.currencyCode,
-        price: price.amount,
+        price: offerPrice,
         availability,
         itemCondition: 'https://schema.org/NewCondition',
         seller: {
