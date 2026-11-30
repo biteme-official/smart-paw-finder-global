@@ -2,6 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { blogPosts } from '../src/data/blog/posts.js';
+import autoDiscounts from '../src/data/autoDiscounts.json';
 
 // Keep the built SPA document and its exact assets/scripts. Only the response head/status changes.
 const SITE = (process.env.VITE_SITE_URL || 'https://biteme.one').replace(/\/$/, '');
@@ -62,7 +63,7 @@ interface Product {
   availableForSale: boolean;
   priceRange: { minVariantPrice: { amount: string; currencyCode: string } };
   images: { edges: { node: { url: string } }[] };
-  variants: { edges: { node: { id: string } }[] };
+  variants: { edges: { node: { id: string; price: { amount: string; currencyCode: string } } }[] };
 }
 export async function fetchProduct(handle: string, buyerIp?: string): Promise<Product | null | undefined> {
   const token = process.env.SHOPIFY_STOREFRONT_PRIVATE_TOKEN;
@@ -72,7 +73,7 @@ export async function fetchProduct(handle: string, buyerIp?: string): Promise<Pr
     if (buyerIp) headers['Shopify-Storefront-Buyer-IP'] = buyerIp;
     const response = await fetch(`https://${SHOP}/api/2025-07/graphql.json`, {
       method: 'POST', headers, signal: AbortSignal.timeout(7000),
-      body: JSON.stringify({ query: `query RouteProduct($handle:String!) { productByHandle(handle:$handle) { title description handle availableForSale priceRange { minVariantPrice { amount currencyCode } } images(first:10) { edges { node { url } } } variants(first:1) { edges { node { id } } } } }`, variables: { handle } }),
+      body: JSON.stringify({ query: `query RouteProduct($handle:String!) { productByHandle(handle:$handle) { title description handle availableForSale priceRange { minVariantPrice { amount currencyCode } } images(first:10) { edges { node { url } } } variants(first:1) { edges { node { id price { amount currencyCode } } } } } }`, variables: { handle } }),
     });
     if (!response.ok) return undefined;
     const data = await response.json() as { data?: { productByHandle?: Product | null }; errors?: unknown[] };
@@ -85,9 +86,15 @@ function productMetadata(product: Product, handle: string): Metadata {
   const url = `${SITE}/product/${encodeURIComponent(handle)}`;
   const description = shorten(plainText(product.description || product.title));
   const image = product.images.edges[0]?.node.url;
+  const variant = product.variants.edges[0]?.node;
+  const basePrice = variant?.price || product.priceRange.minVariantPrice;
+  const variantId = variant?.id.split('/').pop() || '';
+  const discount = Date.now() <= new Date(autoDiscounts.endsAt).getTime()
+    ? (autoDiscounts.variants as Record<string, number>)[variantId] || 0 : 0;
+  const displayPrice = discount ? (Number(basePrice.amount) * (1 - discount / 100)).toFixed(2) : basePrice.amount;
   const offer = {
-    '@type': 'Offer', url, price: product.priceRange.minVariantPrice.amount,
-    priceCurrency: product.priceRange.minVariantPrice.currencyCode,
+    '@type': 'Offer', url, price: displayPrice,
+    priceCurrency: basePrice.currencyCode,
     availability: product.availableForSale ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
     itemCondition: 'https://schema.org/NewCondition', seller: { '@type': 'Organization', name: 'BITE ME', url: SITE },
   };
