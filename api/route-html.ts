@@ -2,7 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { blogPosts } from '../src/data/blog/posts.js';
-import autoDiscounts from '../src/data/autoDiscounts.json';
+import { autoDiscounts } from './_auto-discounts.js';
 
 // Keep the built SPA document and its exact assets/scripts. Only the response head/status changes.
 const SITE = (process.env.VITE_SITE_URL || 'https://biteme.one').replace(/\/$/, '');
