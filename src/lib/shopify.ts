@@ -1366,12 +1366,117 @@ export async function fetchCollectionProducts(
   };
 }
 
-export async function createStorefrontCheckout(items: { variantId: string; quantity: number }[]): Promise<string> {
+// 결제 화면을 만들 때 붙일 할인 코드 (어필리에이트·팝업 쿠폰). 미리보기도 같은 코드로 계산해야 금액이 맞는다.
+function getCheckoutDiscountCode(): string | null {
    const affiliateDiscount = localStorage.getItem('affiliate_discount');
    const blocked = ['BUSINESS'];
-   const discountCode = affiliateDiscount && blocked.includes(affiliateDiscount.toUpperCase()) ? null : affiliateDiscount;
-   return createStorefrontCheckoutWithDiscount(items, discountCode);
+   return affiliateDiscount && blocked.includes(affiliateDiscount.toUpperCase()) ? null : affiliateDiscount;
+}
+
+export async function createStorefrontCheckout(items: { variantId: string; quantity: number }[]): Promise<string> {
+   return createStorefrontCheckoutWithDiscount(items, getCheckoutDiscountCode());
  }
+
+// ── 장바구니 할인 미리보기 (B2C) ──
+// Shopify 자동 할인은 상품 가격에 안 들어가고 카트를 만들어야 계산된다.
+// 결제와 같은 조건(상품·수량·할인 코드, 고객 정보 없음)으로 미리보기 카트를 만들어 할인 결과만 읽는다.
+// 결제 생성 쿼리(CART_CREATE_MUTATION)와 분리 — 미리보기가 실패해도 결제에는 영향이 없다.
+const CART_DISCOUNT_PREVIEW_MUTATION = `
+  mutation cartDiscountPreview($input: CartInput!) {
+    cartCreate(input: $input) {
+      cart {
+        discountAllocations {
+          discountedAmount { amount }
+          ... on CartAutomaticDiscountAllocation { title }
+          ... on CartCodeDiscountAllocation { code }
+          ... on CartCustomDiscountAllocation { title }
+        }
+        lines(first: 100) {
+          edges {
+            node {
+              merchandise { ... on ProductVariant { id } }
+              cost {
+                subtotalAmount { amount }
+                totalAmount { amount }
+              }
+              discountAllocations {
+                discountedAmount { amount }
+                ... on CartAutomaticDiscountAllocation { title }
+                ... on CartCodeDiscountAllocation { code }
+                ... on CartCustomDiscountAllocation { title }
+              }
+            }
+          }
+        }
+      }
+      userErrors { message }
+    }
+  }
+`;
+
+interface PreviewAllocation {
+  discountedAmount: { amount: string };
+  title?: string;
+  code?: string;
+}
+
+export interface CartDiscountPreview {
+  /** 옵션 ID별 정가 합계·할인 후 합계 (수량 반영) */
+  lines: Record<string, { original: number; discounted: number; titles: string[] }>;
+  /** 할인 이름별 할인 금액 (상품 할인 + 주문 전체 할인) */
+  discounts: { title: string; amount: number }[];
+  totalSavings: number;
+}
+
+function allocationTitle(a: PreviewAllocation): string {
+  return a.title || a.code || 'Discount';
+}
+
+export async function fetchCartDiscountPreview(
+  items: { variantId: string; quantity: number }[]
+): Promise<CartDiscountPreview | null> {
+  if (items.length === 0) return null;
+  const input: Record<string, unknown> = {
+    lines: items.map((item) => ({ quantity: item.quantity, merchandiseId: item.variantId })),
+  };
+  const discountCode = getCheckoutDiscountCode();
+  if (discountCode) input.discountCodes = [discountCode];
+
+  const data = await storefrontApiRequest(CART_DISCOUNT_PREVIEW_MUTATION, { input });
+  const cart = data?.data?.cartCreate?.cart;
+  if (!cart) return null;
+
+  const lines: CartDiscountPreview['lines'] = {};
+  const byTitle = new Map<string, number>();
+  const addDiscount = (a: PreviewAllocation) => {
+    const amount = parseFloat(a.discountedAmount.amount) || 0;
+    if (amount <= 0) return;
+    const title = allocationTitle(a);
+    byTitle.set(title, (byTitle.get(title) ?? 0) + amount);
+  };
+
+  for (const { node } of cart.lines.edges as Array<{
+    node: {
+      merchandise: { id: string };
+      cost: { subtotalAmount: { amount: string }; totalAmount: { amount: string } };
+      discountAllocations: PreviewAllocation[];
+    };
+  }>) {
+    node.discountAllocations.forEach(addDiscount);
+    lines[node.merchandise.id] = {
+      original: parseFloat(node.cost.subtotalAmount.amount) || 0,
+      discounted: parseFloat(node.cost.totalAmount.amount) || 0,
+      titles: node.discountAllocations
+        .filter((a) => parseFloat(a.discountedAmount.amount) > 0)
+        .map(allocationTitle),
+    };
+  }
+  (cart.discountAllocations as PreviewAllocation[]).forEach(addDiscount);
+
+  const discounts = Array.from(byTitle, ([title, amount]) => ({ title, amount }));
+  const totalSavings = discounts.reduce((sum, d) => sum + d.amount, 0);
+  return { lines, discounts, totalSavings };
+}
 
  // 로그인 세션이 끊겨 결제 페이지로 고객 정보를 못 넘길 때 — 비회원 결제 대신 다시 로그인시킨다.
  async function reloginForCheckout(): Promise<never> {

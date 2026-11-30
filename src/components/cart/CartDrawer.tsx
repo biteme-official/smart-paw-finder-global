@@ -16,6 +16,8 @@ import { useCartStore } from "@/stores/cartStore";
 import { formatPrice } from "@/lib/shopify";
 import { useAuthStore } from "@/stores/authStore";
 import { getAutoDiscountRate } from "@/lib/autoDiscount";
+import { IS_B2C_SITE } from "@/lib/site";
+import { useCartDiscountPreview } from "@/hooks/useCartDiscountPreview";
 
 // Shopify 'business' 자동 할인 최소 금액 (Checkout.tsx와 동일)
 const B2B_MIN_ORDER = 300;
@@ -93,6 +95,14 @@ export const CartDrawer = ({ open: controlledOpen, onOpenChange, showTrigger = t
       selectedCount: selectedItems.size > 0 ? selectedItems.size : items.length
     };
   }, [items, selectedItems]);
+
+  // B2C: 결제로 넘어갈 상품(선택 상품)으로 Shopify 할인 미리보기 — 결제 화면과 같은 금액
+  const checkoutItems = selectedItems.size > 0
+    ? items.filter(item => selectedItems.has(item.variantId))
+    : items;
+  const discountPreview = useCartDiscountPreview(checkoutItems, IS_B2C_SITE && isOpen);
+  const totalSavings = discountPreview?.totalSavings ?? 0;
+  const discountedTotal = Math.max(totalPrice - totalSavings, 0);
 
   // Check if all items are selected
   const allSelected = items.length > 0 && selectedItems.size === items.length;
@@ -198,7 +208,7 @@ export const CartDrawer = ({ open: controlledOpen, onOpenChange, showTrigger = t
               {/* Threshold Banner - hide for B2B */}
               {!useAuthStore.getState().isB2B && (
                 <ThresholdBanner
-                  selectedTotal={totalPrice}
+                  selectedTotal={discountedTotal}
                   currencyCode={currencyCode}
                 />
               )}
@@ -288,6 +298,29 @@ export const CartDrawer = ({ open: controlledOpen, onOpenChange, showTrigger = t
                                 </>
                               );
                             }
+                            const linePreview = selectedItems.has(item.variantId)
+                              ? discountPreview?.lines[item.variantId]
+                              : undefined;
+                            if (linePreview && linePreview.discounted < linePreview.original - 0.004) {
+                              return (
+                                <>
+                                  <p className="text-xs text-muted-foreground">
+                                    {formatPrice(item.price.amount, item.price.currencyCode)} x {item.quantity}
+                                  </p>
+                                  <p className="text-sm">
+                                    <span className="text-xs text-muted-foreground line-through mr-1.5">
+                                      {formatPrice(linePreview.original.toFixed(2), item.price.currencyCode)}
+                                    </span>
+                                    <span className="font-semibold text-primary">
+                                      {formatPrice(linePreview.discounted.toFixed(2), item.price.currencyCode)}
+                                    </span>
+                                  </p>
+                                  {linePreview.titles.map((title) => (
+                                    <p key={title} className="text-[11px] font-semibold text-green-700">{title}</p>
+                                  ))}
+                                </>
+                              );
+                            }
                             return (
                               <>
                                 <p className="text-xs text-muted-foreground">
@@ -356,6 +389,12 @@ export const CartDrawer = ({ open: controlledOpen, onOpenChange, showTrigger = t
                     </p>
                   </div>
                 )}
+                {totalSavings > 0 && (
+                  <div className="flex justify-between items-center text-sm font-semibold text-green-700">
+                    <span>Total savings</span>
+                    <span>-{formatPrice(totalSavings.toFixed(2), currencyCode)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between items-center">
                   <span className="text-lg font-semibold">
                     {t('cart.total')} ({selectedCount} {t('cart.itemCount') || 'items'})
@@ -364,7 +403,7 @@ export const CartDrawer = ({ open: controlledOpen, onOpenChange, showTrigger = t
                     {(() => {
                       const isB2B = useAuthStore.getState().isB2B;
                       const b2bRate = useAuthStore.getState().b2bDiscountRate;
-                      const displayed = isB2B ? (totalPrice * (1 - b2bRate)).toFixed(2) : totalPrice.toFixed(2);
+                      const displayed = isB2B ? (totalPrice * (1 - b2bRate)).toFixed(2) : discountedTotal.toFixed(2);
                       return formatPrice(displayed, currencyCode);
                     })()}
                   </span>
