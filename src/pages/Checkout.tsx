@@ -10,6 +10,7 @@ import { fetchCustomerAccount } from '@/lib/customer-account';
 import { toast } from 'sonner';
 import { decorateWithGaLinker, appendUtmToUrl } from '@/lib/browser-utils';
 import { IS_B2C_SITE } from '@/lib/site';
+import { useCartDiscountPreview } from '@/hooks/useCartDiscountPreview';
 
 const B2B_MIN_ORDER = 300;
 const SHIPPING_THRESHOLD = 75;
@@ -50,8 +51,13 @@ export default function Checkout() {
   }, [allItems.length, navigate]);
 
   const subtotal = items.reduce((sum, item) => sum + parseFloat(item.price.amount) * item.quantity, 0);
+  // B2C: Shopify 할인 미리보기(블프 등 자동 할인·쿠폰) — 결제 화면과 같은 금액
+  const discountPreview = useCartDiscountPreview(items, IS_B2C_SITE);
+  const totalSavings = discountPreview?.totalSavings ?? 0;
+  // Shopify 무료배송 기준은 할인 후 금액으로 판단한다
+  const discountedSubtotal = Math.max(subtotal - totalSavings, 0);
   // B2C: 팝업에서 복사한 쿠폰 코드는 결제 화면을 만들 때 붙는다 — 미리 안내만 한다
-  const pendingCode = useMemo(() => {
+  const rawPendingCode = useMemo(() => {
     if (!IS_B2C_SITE) return null;
     try {
       const code = localStorage.getItem('affiliate_discount');
@@ -62,11 +68,15 @@ export default function Checkout() {
       return null;
     }
   }, []);
+  // 미리보기에 이미 할인 줄로 나온 쿠폰이면 "결제 때 적용" 안내는 빼서 중복을 없앤다
+  const pendingCode = rawPendingCode && discountPreview?.discounts.some(
+    (d) => d.title.toUpperCase() === rawPendingCode.toUpperCase()
+  ) ? null : rawPendingCode;
   const currencyCode = items[0]?.price.currencyCode || 'USD';
 
   const isKorean = customerCountry === 'KR';
-  const shipping = isKorean ? 0 : (subtotal >= SHIPPING_THRESHOLD ? SHIPPING_OVER : SHIPPING_UNDER);
-  const total = subtotal + shipping;
+  const shipping = isKorean ? 0 : (discountedSubtotal >= SHIPPING_THRESHOLD ? SHIPPING_OVER : SHIPPING_UNDER);
+  const total = discountedSubtotal + shipping;
 
   const b2bEligible = subtotal >= B2B_MIN_ORDER;
 
@@ -159,9 +169,26 @@ export default function Checkout() {
                     {' '}x{item.quantity}
                   </p>
                 </div>
-                <span className="text-sm font-semibold text-right" translate="no">
-                  {formatPrice((parseFloat(item.price.amount) * item.quantity).toFixed(2), item.price.currencyCode)}
-                </span>
+                {(() => {
+                  const linePreview = discountPreview?.lines[item.variantId];
+                  if (linePreview && linePreview.discounted < linePreview.original - 0.004) {
+                    return (
+                      <div className="text-right" translate="no">
+                        <p className="text-xs text-muted-foreground line-through">
+                          {formatPrice(linePreview.original.toFixed(2), item.price.currencyCode)}
+                        </p>
+                        <p className="text-sm font-semibold">
+                          {formatPrice(linePreview.discounted.toFixed(2), item.price.currencyCode)}
+                        </p>
+                      </div>
+                    );
+                  }
+                  return (
+                    <span className="text-sm font-semibold text-right" translate="no">
+                      {formatPrice((parseFloat(item.price.amount) * item.quantity).toFixed(2), item.price.currencyCode)}
+                    </span>
+                  );
+                })()}
               </div>
             ))}
           </div>
@@ -170,6 +197,18 @@ export default function Checkout() {
               <span className="text-muted-foreground">Subtotal</span>
               <span translate="no">{formatPrice(subtotal.toFixed(2), currencyCode)}</span>
             </div>
+            {discountPreview?.discounts.map((d) => (
+              <div key={d.title} className="flex justify-between text-sm text-green-700">
+                <span translate="no">{d.title}</span>
+                <span translate="no">-{formatPrice(d.amount.toFixed(2), currencyCode)}</span>
+              </div>
+            ))}
+            {totalSavings > 0 && (
+              <div className="flex justify-between text-sm font-semibold text-green-700">
+                <span>Total savings</span>
+                <span translate="no">-{formatPrice(totalSavings.toFixed(2), currencyCode)}</span>
+              </div>
+            )}
             {pendingCode && (
               <p className="text-xs font-medium text-orange-700" translate="no">
                 {pendingCode} will be applied at checkout
@@ -188,9 +227,9 @@ export default function Checkout() {
               )}
             </div>
             {!countryLoading && !isKorean && !isB2B && (() => {
-              const progress = Math.min((subtotal / SHIPPING_THRESHOLD) * 100, 100);
-              const remaining = SHIPPING_THRESHOLD - subtotal;
-              const qualifies = subtotal >= SHIPPING_THRESHOLD;
+              const progress = Math.min((discountedSubtotal / SHIPPING_THRESHOLD) * 100, 100);
+              const remaining = SHIPPING_THRESHOLD - discountedSubtotal;
+              const qualifies = discountedSubtotal >= SHIPPING_THRESHOLD;
               return (
                 <div className={`rounded-lg p-3 mt-2 ${qualifies ? 'bg-green-50 border border-green-200 dark:bg-green-950/30 dark:border-green-800' : 'bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200 dark:from-amber-950/30 dark:to-orange-950/30 dark:border-amber-800'}`}>
                   <div className="flex items-center gap-2 mb-1.5">
@@ -214,7 +253,7 @@ export default function Checkout() {
                     />
                   </div>
                   <div className="flex justify-between mt-1">
-                    <span className="text-[10px] text-muted-foreground">{formatPrice(subtotal.toFixed(2), currencyCode)}</span>
+                    <span className="text-[10px] text-muted-foreground">{formatPrice(discountedSubtotal.toFixed(2), currencyCode)}</span>
                     <span className="text-[10px] text-muted-foreground">{formatPrice(SHIPPING_THRESHOLD.toString(), currencyCode)}</span>
                   </div>
                 </div>
