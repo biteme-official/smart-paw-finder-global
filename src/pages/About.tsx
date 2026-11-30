@@ -1,3 +1,4 @@
+import { useRouteHead } from '@/lib/useRouteHead';
 import { useNavigate } from "react-router-dom";
 import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
@@ -56,6 +57,7 @@ const MISSIONS = [
 ];
 
 export default function About() {
+  useRouteHead('/about', 'About BITE ME | Premium K-Pet Lifestyle Brand', 'Learn about BITE ME, a premium K-Pet lifestyle brand from Seoul, South Korea.');
   const navigate = useNavigate();
 
   const handleSearch = (query: string) => {

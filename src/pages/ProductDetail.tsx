@@ -285,6 +285,7 @@ export default function ProductDetail() {
       const { '@type': _t, '@context': _c, name: _n, brand: _b, image: _i, offers: _o, ...extra } = geoLd;
       Object.assign(jsonLd, extra);
     }
+    document.getElementById('server-route-jsonld')?.remove();
     const script = document.createElement('script');
     script.type = 'application/ld+json';
     script.id = 'product-jsonld';
