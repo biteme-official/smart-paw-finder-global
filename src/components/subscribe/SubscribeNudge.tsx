@@ -3,14 +3,17 @@ import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import type { SignupOffer, SignupSource } from "@/lib/klaviyo";
-import { offerLabel, requestCouponSubscription } from "@/lib/subscribe-offer";
+import type { EmailPopupConfig } from "@/lib/shopify";
+import { nudgeCopy, requestCouponSubscription } from "@/lib/subscribe-offer";
 
 // B2C 구독 유도 창 (마이페이지·체크아웃 직전). 코드는 보여주지 않고, Klaviyo 확인 메일 → 쿠폰 메일로 보낸다.
 // 로그인 고객은 계정 이메일로 바로 신청(입력칸 없음), 비로그인은 이메일 입력.
+// 문구·Klaviyo 리스트는 Shopify 메타객체 email_popup 설정(settings)에서 온다.
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 interface SubscribeNudgeProps {
+  settings: EmailPopupConfig;
   offer: SignupOffer;
   source: SignupSource;
   // 로그인 고객의 계정 이메일 — 있으면 입력칸 없이 이 주소로 신청
@@ -21,12 +24,12 @@ interface SubscribeNudgeProps {
   onDone: () => void;
 }
 
-export function SubscribeNudge({ offer, source, accountEmail, onDismiss, onDone }: SubscribeNudgeProps) {
+export function SubscribeNudge({ settings, offer, source, accountEmail, onDismiss, onDone }: SubscribeNudgeProps) {
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [sent, setSent] = useState(false);
-  const { pct, headline } = offerLabel(offer);
+  const { pct, title, subtitle, button } = nudgeCopy(settings, offer);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -38,7 +41,7 @@ export function SubscribeNudge({ offer, source, accountEmail, onDismiss, onDone 
     setError(null);
     setSubmitting(true);
     try {
-      await requestCouponSubscription(value, offer, source);
+      await requestCouponSubscription(value, offer, source, settings.klaviyoListId);
       setSent(true);
     } catch {
       setError("Something went wrong. Please try again.");
@@ -76,10 +79,8 @@ export function SubscribeNudge({ offer, source, accountEmail, onDismiss, onDone 
         ) : (
           <>
             <DialogHeader>
-              <DialogTitle className="text-balance text-xl font-extrabold">{headline}</DialogTitle>
-              <DialogDescription className="text-balance">
-                Subscribe to our emails and confirm your address. We will email you the code.
-              </DialogDescription>
+              <DialogTitle className="text-balance text-xl font-extrabold">{title}</DialogTitle>
+              <DialogDescription className="text-balance">{subtitle}</DialogDescription>
             </DialogHeader>
             <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-3">
               {accountEmail ? (
@@ -105,7 +106,7 @@ export function SubscribeNudge({ offer, source, accountEmail, onDismiss, onDone 
                 disabled={submitting}
                 className="h-12 w-full rounded-md bg-neutral-900 text-sm font-bold tracking-[0.12em] text-white disabled:opacity-60"
               >
-                {submitting ? "SENDING..." : `SUBSCRIBE & GET ${pct} OFF`}
+                {submitting ? "SENDING..." : button}
               </button>
               <button
                 type="button"

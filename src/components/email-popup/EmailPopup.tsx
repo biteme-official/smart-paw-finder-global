@@ -104,7 +104,8 @@ export function EmailPopup() {
     const fallback = { ...EMAIL_POPUP_DEFAULTS, delaySeconds: 0 };
     fetchEmailPopupConfig(isPreview, previewHandle)
       .then((c) => {
-        if (c) setConfig(isPreview ? { ...c, delaySeconds: 0 } : c);
+        // 사이트 팝업은 show_popup이 '미노출'이 아닐 때만 (마이페이지·결제 직전 창은 따로 켜고 끈다)
+        if (c && (isPreview || c.popupActive)) setConfig(isPreview ? { ...c, delaySeconds: 0 } : c);
         else if (isPreview) setConfig(fallback);
       })
       .catch(() => {
@@ -184,7 +185,7 @@ export function EmailPopup() {
     }
     setSubmitting(true);
     try {
-      await requestCouponSubscription(value, config.offer, "popup");
+      await requestCouponSubscription(value, config.offer, "popup", config.klaviyoListId);
       write({ revealed: true });
       track("popup_submit", { offer: config.offer });
       setStep("sent");

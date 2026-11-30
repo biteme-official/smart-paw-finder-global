@@ -176,9 +176,11 @@ const KLAVIYO_REVISION = '2025-01-15';
 export type SignupOffer = 'welcome10' | 'next10' | 'xmas5';
 export type SignupSource = 'popup' | 'signup' | 'mypage' | 'checkout';
 
-export async function klaviyoSubscribe(email: string, offer: SignupOffer, source: SignupSource): Promise<void> {
+// listId: Shopify 메타객체(email_popup.klaviyo_list_id) 값. 비어 있으면 환경변수 값을 쓴다
+export async function klaviyoSubscribe(email: string, offer: SignupOffer, source: SignupSource, listId = ''): Promise<void> {
   const value = email.trim().toLowerCase();
-  if (!PUBLIC_KEY || !COUPON_LIST_ID) throw new Error('Klaviyo coupon list is not configured');
+  const list = listId.trim() || COUPON_LIST_ID;
+  if (!PUBLIC_KEY || !list) throw new Error('Klaviyo coupon list is not configured');
   const res = await fetch(`https://a.klaviyo.com/client/subscriptions?company_id=${encodeURIComponent(PUBLIC_KEY)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/vnd.api+json', revision: KLAVIYO_REVISION },
@@ -197,7 +199,7 @@ export async function klaviyoSubscribe(email: string, offer: SignupOffer, source
             },
           },
         },
-        relationships: { list: { data: { type: 'list', id: COUPON_LIST_ID } } },
+        relationships: { list: { data: { type: 'list', id: list } } },
       },
     }),
   });

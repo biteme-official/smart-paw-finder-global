@@ -57,6 +57,15 @@ const FIELDS: FieldDef[] = [
   { key: 'success_title', name: '2단계 제목', description: '{pct} 사용 가능. 줄바꿈 가능', type: 'multi_line_text_field' },
   { key: 'success_message', name: '2단계 설명', description: '', type: 'multi_line_text_field' },
   { key: 'code_note', name: '코드 아래 안내', description: '예: Valid on your first order only.', type: 'single_line_text_field' },
+  { key: 'show_popup', name: '사이트 팝업', description: '비우면 노출. “미노출”이면 팝업만 끄고 아래 유도 창은 그대로', type: 'single_line_text_field', validations: [{ name: 'choices', value: JSON.stringify(['노출', '미노출']) }] },
+  { key: 'klaviyo_list_id', name: 'Klaviyo 쿠폰 리스트 ID', description: '쿠폰 전용 리스트(더블 옵트인). 비우면 Vercel 환경변수 값', type: 'single_line_text_field' },
+  { key: 'mypage_nudge', name: '마이페이지 구독 유도 창', description: '수신 미동의 로그인 고객에게. 비우면 노출', type: 'single_line_text_field', validations: [{ name: 'choices', value: JSON.stringify(['노출', '미노출']) }] },
+  { key: 'checkout_nudge', name: '결제 직전 구독 유도 창', description: '주문 요약 화면, 비로그인 포함·방문당 1회. 비우면 노출', type: 'single_line_text_field', validations: [{ name: 'choices', value: JSON.stringify(['노출', '미노출']) }] },
+  { key: 'nudge_hide_days', name: '유도 창 Not now 숨김 일수', description: '마이페이지 창. 기본 7', type: 'number_integer' },
+  { key: 'nudge_title_first', name: '유도 창 제목 (첫 주문)', description: '{pct} = 할인 표시. 주문 0건·비로그인·세일 항목. 기본: Get {pct} off your first order', type: 'single_line_text_field' },
+  { key: 'nudge_title_next', name: '유도 창 제목 (다음 주문)', description: '주문 있는 고객. 기본: Get {pct} off your next order', type: 'single_line_text_field' },
+  { key: 'nudge_subtitle', name: '유도 창 설명', description: '{pct} 사용 가능', type: 'multi_line_text_field' },
+  { key: 'nudge_button', name: '유도 창 버튼', description: '{pct} 사용 가능. 기본: SUBSCRIBE & GET {pct} OFF', type: 'single_line_text_field' },
   { key: 'excluded_paths', name: '안 뜨는 페이지', description: '주소 앞부분. 비우면 기본 목록(/cart, /checkout, /mypage, /affiliate, /a/, /auth, /manage, /admin, /discount)', type: 'list.single_line_text_field' },
 ];
 
@@ -168,6 +177,8 @@ const HOLIDAY_FIELDS: { key: string; value: string }[] = [
   { key: 'subtitle', value: 'Subscribe and confirm your email. Your code works on top of sale prices.' },
   { key: 'success_title', value: 'Almost there!\nCheck your inbox' },
   { key: 'success_message', value: 'Confirm your email and we will send your extra {pct} off code right away.' },
+  { key: 'nudge_title_first', value: 'Get an extra {pct} off holiday sale prices' },
+  { key: 'nudge_button', value: 'SUBSCRIBE & GET EXTRA {pct} OFF' },
 ];
 
 async function createHoliday(token: string, baseEntryId: string | null) {

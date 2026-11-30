@@ -13,7 +13,7 @@ import {
 } from '@/lib/customer-account';
 import { useAuthStore } from '@/stores/authStore';
 import { IS_B2C_SITE } from '@/lib/site';
-import { requestCouponSubscription, resolveOffer } from '@/lib/subscribe-offer';
+import { getSubscribeSettings, requestCouponSubscription, resolveOffer } from '@/lib/subscribe-offer';
 
 // Set by AuthCallback when a new customer is not subscribed or has no pet info yet.
 const PET_PROMPT_SESSION_KEY = 'pet_profile_prompt';
@@ -310,8 +310,8 @@ export function PetProfilePrompt() {
       const { user, isB2B } = useAuthStore.getState();
       if (IS_B2C_SITE && consentChanged && subscribed && user?.email && !isB2B) {
         const email = user.email;
-        resolveOffer(false)
-          .then((offer) => requestCouponSubscription(email, offer, 'signup'))
+        getSubscribeSettings()
+          .then((settings) => requestCouponSubscription(email, resolveOffer(settings, false), 'signup', settings.klaviyoListId))
           .catch((err) => console.error(err));
       }
       if (petChanged && !cleared) {

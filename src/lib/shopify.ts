@@ -797,8 +797,22 @@ export async function fetchAnnouncements(first: number = 10): Promise<Announceme
 
 // Email Popup (Metaobject) — B2C 구독 쿠폰 팝업 운영 설정. 이메일 등록 → Klaviyo 확인 메일 → 확인한 고객에게만 쿠폰 메일.
 // 코드는 화면에 보여주지 않는다. 문구·이미지·제안 종류(offer)·노출 기간은 전부 Shopify 어드민 메타객체(email_popup)에서 바꾼다.
-// 노출 대상은 active='노출' + 기간 안인 항목 중 시작 일시가 가장 늦은 것(세일 기간 항목이 상시 항목보다 우선).
+// active='노출' + 기간 안인 항목 중 시작 일시가 가장 늦은 것을 쓴다(세일 기간 항목이 상시 항목보다 우선).
+// 사이트 팝업(show_popup)·마이페이지 창(mypage_nudge)·결제 직전 창(checkout_nudge)은 각자 칸으로 켜고 끈다(비우면 켜짐).
 export interface EmailPopupConfig {
+  // 사이트 팝업 노출 여부 (show_popup, 비우면 노출)
+  popupActive: boolean;
+  // Klaviyo 쿠폰 전용 리스트 ID — 비우면 Vercel 환경변수 VITE_KLAVIYO_COUPON_LIST_ID
+  klaviyoListId: string;
+  // 구독 유도 창 (마이페이지·결제 직전) — 켜기/끄기·문구·Not now 숨김 일수
+  mypageNudge: boolean;
+  checkoutNudge: boolean;
+  nudgeHideDays: number;
+  // {pct} = 할인 표시. 첫 주문용(주문 0건·비로그인·세일 항목)과 다음 주문용(주문 있음)
+  nudgeTitleFirst: string;
+  nudgeTitleNext: string;
+  nudgeSubtitle: string;
+  nudgeButton: string;
   // Klaviyo에 넘기는 제안 종류 — 쿠폰 메일 흐름이 이 값으로 보낼 쿠폰을 고른다 (welcome10 / xmas5)
   offer: SignupOffer;
   discountLabel: string;
@@ -862,6 +876,15 @@ export const EMAIL_POPUP_PLACEHOLDER_CODE = 'YOURCODE';
 
 // 메타객체에 값이 비어 있을 때 쓰는 기본값 — zeoy 설계안(11/4) 문구
 export const EMAIL_POPUP_DEFAULTS: EmailPopupConfig = {
+  popupActive: false,
+  klaviyoListId: '',
+  mypageNudge: true,
+  checkoutNudge: true,
+  nudgeHideDays: 7,
+  nudgeTitleFirst: 'Get {pct} off your first order',
+  nudgeTitleNext: 'Get {pct} off your next order',
+  nudgeSubtitle: 'Subscribe to our emails and confirm your address. We will email you the code.',
+  nudgeButton: 'SUBSCRIBE & GET {pct} OFF',
   offer: 'welcome10',
   discountLabel: '10%',
   delaySeconds: 5,
@@ -936,6 +959,16 @@ export async function fetchEmailPopupConfig(preview = false, previewHandle = '')
     };
 
     const config: EmailPopupConfig = {
+      popupActive: fields.show_popup !== '미노출',
+      klaviyoListId: (fields.klaviyo_list_id || '').trim(),
+      // 비우면 켜짐 — '미노출'일 때만 끈다
+      mypageNudge: fields.mypage_nudge !== '미노출',
+      checkoutNudge: fields.checkout_nudge !== '미노출',
+      nudgeHideDays: Math.max(1, num(fields.nudge_hide_days, EMAIL_POPUP_DEFAULTS.nudgeHideDays)),
+      nudgeTitleFirst: fields.nudge_title_first || EMAIL_POPUP_DEFAULTS.nudgeTitleFirst,
+      nudgeTitleNext: fields.nudge_title_next || EMAIL_POPUP_DEFAULTS.nudgeTitleNext,
+      nudgeSubtitle: fields.nudge_subtitle || EMAIL_POPUP_DEFAULTS.nudgeSubtitle,
+      nudgeButton: fields.nudge_button || EMAIL_POPUP_DEFAULTS.nudgeButton,
       offer,
       discountLabel: fields.discount_label || EMAIL_POPUP_DEFAULTS.discountLabel,
       delaySeconds: num(fields.delay_seconds, EMAIL_POPUP_DEFAULTS.delaySeconds),

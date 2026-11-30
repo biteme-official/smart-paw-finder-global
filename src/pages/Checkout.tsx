@@ -12,8 +12,9 @@ import { decorateWithGaLinker, appendUtmToUrl } from '@/lib/browser-utils';
 import { IS_B2C_SITE } from '@/lib/site';
 import { useCartDiscountPreview } from '@/hooks/useCartDiscountPreview';
 import { SubscribeNudge } from '@/components/subscribe/SubscribeNudge';
-import { resolveOffer, wasSubscribeRequested } from '@/lib/subscribe-offer';
+import { getSubscribeSettings, resolveOffer, wasSubscribeRequested } from '@/lib/subscribe-offer';
 import type { SignupOffer } from '@/lib/klaviyo';
+import type { EmailPopupConfig } from '@/lib/shopify';
 
 const B2B_MIN_ORDER = 300;
 const SHIPPING_THRESHOLD = 75;
@@ -55,7 +56,7 @@ export default function Checkout() {
   const [countryLoading, setCountryLoading] = useState(true);
   // B2C 구독 유도 창: 로그인 고객 정보(비로그인은 null)
   const [nudgeCustomer, setNudgeCustomer] = useState<NudgeCustomer | null>(null);
-  const [nudgeOffer, setNudgeOffer] = useState<SignupOffer | null>(null);
+  const [nudge, setNudge] = useState<{ settings: EmailPopupConfig; offer: SignupOffer } | null>(null);
 
   useEffect(() => {
     if (isLoggedIn && isCustomerLoggedIn()) {
@@ -80,8 +81,9 @@ export default function Checkout() {
     if (!IS_B2C_SITE || countryLoading || isB2B || allItems.length === 0) return;
     if (nudgeCustomer?.subscribed || wasSubscribeRequested()) return;
     let cancelled = false;
-    resolveOffer(!!nudgeCustomer?.hasOrders).then((offer) => {
-      if (!cancelled && takeCheckoutNudgeSlot()) setNudgeOffer(offer);
+    getSubscribeSettings().then((settings) => {
+      if (cancelled || !settings.checkoutNudge || !takeCheckoutNudgeSlot()) return;
+      setNudge({ settings, offer: resolveOffer(settings, !!nudgeCustomer?.hasOrders) });
     });
     return () => { cancelled = true; };
   }, [countryLoading, isB2B, nudgeCustomer, allItems.length]);
@@ -331,13 +333,14 @@ export default function Checkout() {
           </Button>
         </div>
       </div>
-      {nudgeOffer && (
+      {nudge && (
         <SubscribeNudge
-          offer={nudgeOffer}
+          settings={nudge.settings}
+          offer={nudge.offer}
           source="checkout"
           accountEmail={nudgeCustomer?.email}
-          onDismiss={() => setNudgeOffer(null)}
-          onDone={() => setNudgeOffer(null)}
+          onDismiss={() => setNudge(null)}
+          onDone={() => setNudge(null)}
         />
       )}
     </div>

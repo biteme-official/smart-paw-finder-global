@@ -23,12 +23,14 @@ import {
   PetProfileForm, PET_PROFILE_UPDATED_EVENT, PetProfileUpdate, consumePetHighlight,
 } from '@/components/account/PetProfile';
 import { SubscribeNudge } from '@/components/subscribe/SubscribeNudge';
-import { requestCouponSubscription, resolveOffer, wasSubscribeRequested } from '@/lib/subscribe-offer';
+import {
+  getSubscribeSettings, requestCouponSubscription, resolveOffer, wasSubscribeRequested,
+} from '@/lib/subscribe-offer';
 import type { SignupOffer } from '@/lib/klaviyo';
+import type { EmailPopupConfig } from '@/lib/shopify';
 
-// B2C 마이페이지 구독 유도 창 — "Not now"를 누르면 7일 동안 다시 띄우지 않는다
+// B2C 마이페이지 구독 유도 창 — "Not now"를 누르면 메타객체 nudge_hide_days(기본 7일) 동안 다시 띄우지 않는다
 const MYPAGE_NUDGE_KEY = 'bm_subscribe_nudge_mypage_v1';
-const NUDGE_HIDE_MS = 7 * 24 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function isMyPageNudgeHidden(): boolean {
@@ -39,9 +41,9 @@ function isMyPageNudgeHidden(): boolean {
   }
 }
 
-function hideMyPageNudge() {
+function hideMyPageNudge(days: number) {
   try {
-    localStorage.setItem(MYPAGE_NUDGE_KEY, String(Date.now() + NUDGE_HIDE_MS));
+    localStorage.setItem(MYPAGE_NUDGE_KEY, String(Date.now() + days * DAY_MS));
   } catch {
     // 저장이 막힌 브라우저 — 다음 방문에 다시 뜰 수 있음
   }
@@ -275,7 +277,7 @@ export default function MyPage() {
 
   // B2C: 수신 미동의 고객에게 구독 유도 창 (주문 0건=WELCOME10, 주문 있음=NEXT10, 세일 기간=5%).
   // 가입 직후(동의 카드 강조·24시간 이내)·B2B·이 브라우저에서 이미 신청·7일 숨김이면 띄우지 않는다
-  const [nudgeOffer, setNudgeOffer] = useState<SignupOffer | null>(null);
+  const [nudge, setNudge] = useState<{ settings: EmailPopupConfig; offer: SignupOffer } | null>(null);
   const hasOrders = (customerData?.orders?.length ?? 0) > 0;
   useEffect(() => {
     if (!IS_B2C_SITE || loading || !customerData?.emailAddress || isB2B || highlightConsent) return;
@@ -285,8 +287,8 @@ export default function MyPage() {
     if (Number.isFinite(created) && Date.now() - created < DAY_MS) return;
     if (wasSubscribeRequested() || isMyPageNudgeHidden()) return;
     let cancelled = false;
-    resolveOffer(hasOrders).then((offer) => {
-      if (!cancelled) setNudgeOffer(offer);
+    getSubscribeSettings().then((settings) => {
+      if (!cancelled && settings.mypageNudge) setNudge({ settings, offer: resolveOffer(settings, hasOrders) });
     });
     return () => { cancelled = true; };
   }, [loading, customerData?.emailAddress, customerData?.emailMarketingState, customerData?.creationDate, hasOrders, isB2B, highlightConsent]);
@@ -295,8 +297,8 @@ export default function MyPage() {
   const handleConsentTurnedOn = () => {
     const email = customerData?.emailAddress;
     if (!IS_B2C_SITE || !email || isB2B) return;
-    resolveOffer(hasOrders)
-      .then((offer) => requestCouponSubscription(email, offer, 'mypage'))
+    getSubscribeSettings()
+      .then((settings) => requestCouponSubscription(email, resolveOffer(settings, hasOrders), 'mypage', settings.klaviyoListId))
       .catch((err) => console.error(err));
   };
 
@@ -446,13 +448,14 @@ export default function MyPage() {
           </>
         )}
       </main>
-      {nudgeOffer && customerData?.emailAddress && (
+      {nudge && customerData?.emailAddress && (
         <SubscribeNudge
-          offer={nudgeOffer}
+          settings={nudge.settings}
+          offer={nudge.offer}
           source="mypage"
           accountEmail={customerData.emailAddress}
-          onDismiss={() => { hideMyPageNudge(); setNudgeOffer(null); }}
-          onDone={() => setNudgeOffer(null)}
+          onDismiss={() => { hideMyPageNudge(nudge.settings.nudgeHideDays); setNudge(null); }}
+          onDone={() => setNudge(null)}
         />
       )}
     </div>
