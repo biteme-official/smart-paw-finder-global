@@ -20,7 +20,12 @@
   "headers": [
     {
       "source": "/klaviyo-region",
-      "headers": [{ "key": "Cache-Control", "value": "private, no-store" }]
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "private, no-store"
+        }
+      ]
     },
     {
       "source": "/(.*)",
@@ -55,7 +60,13 @@
   "redirects": [
     {
       "source": "/",
-      "has": [{ "type": "query", "key": "collection", "value": "ssfw" }],
+      "has": [
+        {
+          "type": "query",
+          "key": "collection",
+          "value": "ssfw"
+        }
+      ],
       "destination": "https://www.biteme-us.com/mypage",
       "permanent": false
     },
@@ -76,28 +87,94 @@
     }
   ],
   "rewrites": [
-    { "source": "/api/shopify", "destination": "/api/shopify" },
-    { "source": "/api/line-callback", "destination": "/api/line-callback" },
-    { "source": "/api/wishlist", "destination": "/api/wishlist" },
-    { "source": "/api/slack-report", "destination": "/api/slack-report" },
-    { "source": "/api/cancel-order", "destination": "/api/cancel-order" },
-    { "source": "/api/health-check", "destination": "/api/slack-report?action=health" },
-    { "source": "/api/b2b-apply", "destination": "/api/b2b?action=apply" },
-    { "source": "/api/b2b-list", "destination": "/api/b2b?action=list" },
-    { "source": "/api/b2b-detail", "destination": "/api/b2b?action=detail" },
-    { "source": "/api/b2b-approve", "destination": "/api/b2b?action=approve" },
-    { "source": "/api/b2b-status", "destination": "/api/b2b?action=status" },
-    { "source": "/api/b2b-shopify", "destination": "/api/b2b?action=shopify-b2b" },
-    { "source": "/api/b2b-update-country", "destination": "/api/b2b?action=update-country" },
-    { "source": "/api/affiliate-apply", "destination": "/api/affiliate?action=apply" },
-    { "source": "/api/affiliate-list", "destination": "/api/affiliate?action=list" },
-    { "source": "/api/instagram-reels", "destination": "/api/instagram-reels" },
-    { "source": "/api/analytics", "destination": "/api/analytics" },
-    { "source": "/api/shopify-analytics", "destination": "/api/analytics?type=shopify" },
-    { "source": "/api/customer-analytics", "destination": "/api/analytics?type=customer" },
-    { "source": "/product-feed.xml", "destination": "/api/product-feed" },
-    { "source": "/sitemap.xml", "destination": "/api/product-feed?type=sitemap" },
-    { "source": "/robots.txt", "destination": "/api/product-feed?type=robots" },
+    {
+      "source": "/api/shopify",
+      "destination": "/api/shopify"
+    },
+    {
+      "source": "/api/line-callback",
+      "destination": "/api/line-callback"
+    },
+    {
+      "source": "/api/wishlist",
+      "destination": "/api/wishlist"
+    },
+    {
+      "source": "/api/slack-report",
+      "destination": "/api/slack-report"
+    },
+    {
+      "source": "/api/cancel-order",
+      "destination": "/api/cancel-order"
+    },
+    {
+      "source": "/api/health-check",
+      "destination": "/api/slack-report?action=health"
+    },
+    {
+      "source": "/api/b2b-apply",
+      "destination": "/api/b2b?action=apply"
+    },
+    {
+      "source": "/api/b2b-list",
+      "destination": "/api/b2b?action=list"
+    },
+    {
+      "source": "/api/b2b-detail",
+      "destination": "/api/b2b?action=detail"
+    },
+    {
+      "source": "/api/b2b-approve",
+      "destination": "/api/b2b?action=approve"
+    },
+    {
+      "source": "/api/b2b-status",
+      "destination": "/api/b2b?action=status"
+    },
+    {
+      "source": "/api/b2b-shopify",
+      "destination": "/api/b2b?action=shopify-b2b"
+    },
+    {
+      "source": "/api/b2b-update-country",
+      "destination": "/api/b2b?action=update-country"
+    },
+    {
+      "source": "/api/affiliate-apply",
+      "destination": "/api/affiliate?action=apply"
+    },
+    {
+      "source": "/api/affiliate-list",
+      "destination": "/api/affiliate?action=list"
+    },
+    {
+      "source": "/api/instagram-reels",
+      "destination": "/api/instagram-reels"
+    },
+    {
+      "source": "/api/analytics",
+      "destination": "/api/analytics"
+    },
+    {
+      "source": "/api/shopify-analytics",
+      "destination": "/api/analytics?type=shopify"
+    },
+    {
+      "source": "/api/customer-analytics",
+      "destination": "/api/analytics?type=customer"
+    },
+    {
+      "source": "/product-feed.xml",
+      "destination": "/api/product-feed"
+    },
+    {
+      "source": "/sitemap.xml",
+      "destination": "/api/product-feed?type=sitemap"
+    },
+    {
+      "source": "/robots.txt",
+      "destination": "/api/product-feed?type=robots"
+    },
     {
       "source": "/a/:code",
       "has": [
@@ -106,20 +183,13 @@
           "key": "user-agent",
           "value": "Slackbot|facebookexternalhit|Twitterbot|LinkedInBot|WhatsApp|TelegramBot|kakaotalk-scrap|Line/|Pinterest|Applebot|ia_archiver|Yandex|DuckDuckBot"
         },
-        { "type": "query", "key": "p", "value": "(?<p>/product/[A-Za-z0-9-]+)" }
-      ],
-      "destination": "/api/shopify?action=og&path=:p"
-    },
-    {
-      "source": "/:path*",
-      "has": [
         {
-          "type": "header",
-          "key": "user-agent",
-          "value": "Slackbot|facebookexternalhit|Twitterbot|LinkedInBot|WhatsApp|TelegramBot|kakaotalk-scrap|Line/|Pinterest|Applebot|ia_archiver|Yandex|DuckDuckBot"
+          "type": "query",
+          "key": "p",
+          "value": "(?<p>/product/[A-Za-z0-9-]+)"
         }
       ],
-      "destination": "/api/shopify?action=og&path=/:path*"
+      "destination": "/api/shopify?action=og&path=:p"
     },
     {
       "source": "/klaviyo-region",
@@ -134,10 +204,30 @@
     },
     {
       "source": "/klaviyo-region",
-      "missing": [{ "type": "header", "key": "x-vercel-ip-country" }],
+      "missing": [
+        {
+          "type": "header",
+          "key": "x-vercel-ip-country"
+        }
+      ],
       "destination": "/klaviyo-region/blocked.json"
     },
-    { "source": "/klaviyo-region", "destination": "/klaviyo-region/allowed.json" },
-    { "source": "/((?!api/).*)", "destination": "/index.html" }
-  ]
+    {
+      "source": "/klaviyo-region",
+      "destination": "/klaviyo-region/allowed.json"
+    },
+    {
+      "source": "/:path*",
+      "destination": "/api/route-html?path=/:path*"
+    },
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
+  ],
+  "functions": {
+    "api/route-html.ts": {
+      "includeFiles": "dist/index.html"
+    }
+  }
 }
