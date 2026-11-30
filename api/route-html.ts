@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { blogPosts } from '../src/data/blog/posts.js';
 import autoDiscounts from '../src/data/autoDiscounts.json';
-import { cleanDescriptionText } from '../src/lib/product-description.js';
 
 // Keep the built SPA document and its exact assets/scripts. Only the response head/status changes.
 const SITE = (process.env.VITE_SITE_URL || 'https://biteme.one').replace(/\/$/, '');
@@ -85,7 +84,7 @@ export async function fetchProduct(handle: string, buyerIp?: string): Promise<Pr
 
 function productMetadata(product: Product, handle: string): Metadata {
   const url = `${SITE}/product/${encodeURIComponent(handle)}`;
-  const description = shorten(cleanDescriptionText(plainText(product.description || product.title)));
+  const description = shorten(plainText(product.description || product.title));
   const image = product.images.edges[0]?.node.url;
   const variant = product.variants.edges[0]?.node;
   const basePrice = variant?.price || product.priceRange.minVariantPrice;
@@ -102,7 +101,7 @@ function productMetadata(product: Product, handle: string): Metadata {
   return {
     title: `${product.title} | BITE ME`, description, url, image, type: 'product',
     schema: { '@context': 'https://schema.org', '@graph': [
-      { '@type': 'Product', name: product.title, description: cleanDescriptionText(plainText(product.description || product.title)),
+      { '@type': 'Product', name: product.title, description: plainText(product.description || product.title),
         image: product.images.edges.map(e => e.node.url), brand: { '@type': 'Brand', name: 'BITE ME' },
         sku: product.variants.edges[0]?.node.id.split('/').pop() || handle,
         mpn: handle, itemCondition: 'https://schema.org/NewCondition', offers: offer },
