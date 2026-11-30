@@ -5,6 +5,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { isLoggedIn as isCustomerLoggedIn } from '@/lib/customer-auth';
 import { IS_B2C_SITE } from '@/lib/site';
 import { getAttributionCartAttributes } from '@/lib/affiliate';
+import type { SignupOffer } from '@/lib/klaviyo';
 import { getCachedStorefrontCustomerToken, fetchCustomerAccount } from '@/lib/customer-account';
 
 // Shopify API - requests go through the server proxy which handles authentication
@@ -794,10 +795,12 @@ export async function fetchAnnouncements(first: number = 10): Promise<Announceme
     .map(({ active, ...item }) => item);
 }
 
-// Email Popup (Metaobject) — B2C 첫구매 쿠폰 팝업 운영 설정(이메일 등록 후 코드 공개). 문구·이미지·쿠폰 코드·노출 기간은
-// 전부 Shopify 어드민 메타객체(email_popup)에서 바꾼다. 노출 대상은 active='노출' + 기간 안인 첫 항목.
+// Email Popup (Metaobject) — B2C 구독 쿠폰 팝업 운영 설정. 이메일 등록 → Klaviyo 확인 메일 → 확인한 고객에게만 쿠폰 메일.
+// 코드는 화면에 보여주지 않는다. 문구·이미지·제안 종류(offer)·노출 기간은 전부 Shopify 어드민 메타객체(email_popup)에서 바꾼다.
+// 노출 대상은 active='노출' + 기간 안인 항목 중 시작 일시가 가장 늦은 것(세일 기간 항목이 상시 항목보다 우선).
 export interface EmailPopupConfig {
-  couponCode: string;
+  // Klaviyo에 넘기는 제안 종류 — 쿠폰 메일 흐름이 이 값으로 보낼 쿠폰을 고른다 (welcome10 / xmas5)
+  offer: SignupOffer;
   discountLabel: string;
   delaySeconds: number;
   hideDays: number;
@@ -809,7 +812,6 @@ export interface EmailPopupConfig {
   imageBadge: string;
   imageHeadline: string;
   imageButton: string;
-  codeNote: string;
   pcImage: { url: string; altText: string | null } | null;
   mobileImage: { url: string; altText: string | null } | null;
   // 대표 상품 — PC 이미지가 비면 이 상품의 대표 사진을 쓰고, SHOP NOW가 이 상품으로 간다
@@ -823,6 +825,7 @@ const GET_EMAIL_POPUP_QUERY = `
       edges {
         node {
           id
+          handle
           fields {
             key
             value
@@ -854,19 +857,19 @@ const GET_EMAIL_POPUP_QUERY = `
   }
 `;
 
-// 미리보기에서 쿠폰 코드가 비었을 때 보여주는 자리표시 — 결제용으로 저장하지 않는다
+// 예전 팝업 미리보기 자리표시 코드 — 결제 안내에서 빼기 위해 남겨 둔다 (Checkout.tsx)
 export const EMAIL_POPUP_PLACEHOLDER_CODE = 'YOURCODE';
 
 // 메타객체에 값이 비어 있을 때 쓰는 기본값 — zeoy 설계안(11/4) 문구
-export const EMAIL_POPUP_DEFAULTS: Omit<EmailPopupConfig, 'couponCode'> = {
+export const EMAIL_POPUP_DEFAULTS: EmailPopupConfig = {
+  offer: 'welcome10',
   discountLabel: '10%',
   delaySeconds: 5,
   hideDays: 7,
   title: 'Sign up & get {pct} off\nyour first order',
   subtitle: 'Join our list for exclusive deals and new arrivals for your pup.',
-  successTitle: "You're in!\nHere is your code!",
-  successMessage: 'Tap the code to copy it. It will be applied at checkout.',
-  codeNote: 'Valid on your first order only.',
+  successTitle: 'Almost there!\nCheck your inbox',
+  successMessage: 'Confirm your email and we will send your {pct} off code right away.',
   imageBadge: '',
   imageHeadline: '',
   imageButton: '',
@@ -876,12 +879,15 @@ export const EMAIL_POPUP_DEFAULTS: Omit<EmailPopupConfig, 'couponCode'> = {
   excludedPaths: ['/cart', '/checkout', '/mypage', '/affiliate', '/a/', '/auth', '/manage', '/admin', '/discount'],
 };
 
-// preview=true면 노출·기간·쿠폰 코드 조건을 무시하고 첫 항목을 그대로 보여준다(?email_popup_preview=1 QA용)
-export async function fetchEmailPopupConfig(preview = false): Promise<EmailPopupConfig | null> {
+const SIGNUP_OFFERS: SignupOffer[] = ['welcome10', 'next10', 'xmas5'];
+
+// preview=true면 노출·기간 조건을 무시하고 보여준다(?email_popup_preview=1 QA용). previewHandle로 항목 지정
+export async function fetchEmailPopupConfig(preview = false, previewHandle = ''): Promise<EmailPopupConfig | null> {
   const data = await adminApiRequest(GET_EMAIL_POPUP_QUERY, { first: 10 });
   if (!data) return null;
 
   const now = Date.now();
+  let best: { config: EmailPopupConfig; startAt: number } | null = null;
   for (const edge of data.data?.metaobjects?.edges || []) {
     const fields: Record<string, string> = {};
     let pcImage: EmailPopupConfig['pcImage'] = null;
@@ -904,12 +910,15 @@ export async function fetchEmailPopupConfig(preview = false): Promise<EmailPopup
     }
 
     // 노출 조건 — 메인 배너·띠배너와 같은 패턴(active='노출', start_at/end_at은 값이 있을 때만 제한)
-    const couponCode = (fields.coupon_code || '').trim().toUpperCase();
-    if (!preview) {
-      if (fields.active !== '노출' || !couponCode) continue;
+    if (preview) {
+      if (previewHandle && edge.node.handle !== previewHandle) continue;
+    } else {
+      if (fields.active !== '노출') continue;
       if (fields.start_at && new Date(fields.start_at).getTime() > now) continue;
       if (fields.end_at && new Date(fields.end_at).getTime() < now) continue;
     }
+    const offerValue = (fields.offer || '').trim().toLowerCase();
+    const offer = SIGNUP_OFFERS.find((o) => o === offerValue) || EMAIL_POPUP_DEFAULTS.offer;
 
     let excludedPaths = EMAIL_POPUP_DEFAULTS.excludedPaths;
     if (fields.excluded_paths) {
@@ -926,8 +935,8 @@ export async function fetchEmailPopupConfig(preview = false): Promise<EmailPopup
       return Number.isFinite(n) && n >= 0 ? n : fallback;
     };
 
-    return {
-      couponCode: couponCode || EMAIL_POPUP_PLACEHOLDER_CODE,
+    const config: EmailPopupConfig = {
+      offer,
       discountLabel: fields.discount_label || EMAIL_POPUP_DEFAULTS.discountLabel,
       delaySeconds: num(fields.delay_seconds, EMAIL_POPUP_DEFAULTS.delaySeconds),
       // 0일이면 ✕ 직후 바로 다시 떠서 닫을 수 없게 된다 — 최소 1일
@@ -936,7 +945,6 @@ export async function fetchEmailPopupConfig(preview = false): Promise<EmailPopup
       subtitle: fields.subtitle || EMAIL_POPUP_DEFAULTS.subtitle,
       successTitle: fields.success_title || EMAIL_POPUP_DEFAULTS.successTitle,
       successMessage: fields.success_message || EMAIL_POPUP_DEFAULTS.successMessage,
-      codeNote: fields.code_note || EMAIL_POPUP_DEFAULTS.codeNote,
       imageBadge: fields.image_badge || '',
       imageHeadline: fields.image_headline || '',
       imageButton: fields.image_button || '',
@@ -945,8 +953,12 @@ export async function fetchEmailPopupConfig(preview = false): Promise<EmailPopup
       productHandle,
       excludedPaths,
     };
+    // 미리보기는 첫 항목(또는 지정 항목), 실제 노출은 시작 일시가 가장 늦은 항목
+    if (preview) return config;
+    const startAt = fields.start_at ? new Date(fields.start_at).getTime() || 0 : 0;
+    if (!best || startAt > best.startAt) best = { config, startAt };
   }
-  return null;
+  return best?.config ?? null;
 }
 
 export interface ProductsResponse {

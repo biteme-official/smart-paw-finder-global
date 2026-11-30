@@ -1,26 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { X, Copy } from "lucide-react";
-import { toast } from "sonner";
+import { X } from "lucide-react";
 import {
   fetchEmailPopupConfig,
   EMAIL_POPUP_DEFAULTS,
-  EMAIL_POPUP_PLACEHOLDER_CODE,
   EmailPopupConfig,
 } from "@/lib/shopify";
 import { useAuthStore } from "@/stores/authStore";
-import { klaviyoIdentify } from "@/lib/klaviyo";
+import { requestCouponSubscription } from "@/lib/subscribe-offer";
 import biteMeLogo from "@/assets/bite-me-logo.png";
 
-// B2C 첫구매 쿠폰 팝업 (zeoy 설계안 11/4, 아비브식). App에서 IS_B2C_SITE일 때만 렌더링한다.
-// 이메일 입력 → Shopify 구독자 등록(api/popup-subscribe, 싱글 옵트인·메일 발송 없음) → 코드 공개.
-// 운영값(문구·이미지·대표 상품·쿠폰 코드·노출 기간·초·일수·제외 페이지)은 전부 Shopify 메타객체 email_popup에서 온다.
+// B2C 구독 쿠폰 팝업 (zeoy 설계안 11/4 아비브식 → 12/3 구독 확인 후 쿠폰 메일). App에서 IS_B2C_SITE일 때만 렌더링한다.
+// 이메일 입력 → Klaviyo 쿠폰 리스트 구독 요청(더블 옵트인) → "메일함 확인" 안내. 코드는 화면에 보여주지 않고,
+// 고객이 확인 메일을 승인하면 Klaviyo가 쿠폰 메일을 보낸다.
+// 운영값(문구·이미지·대표 상품·제안 종류·노출 기간·초·일수·제외 페이지)은 전부 Shopify 메타객체 email_popup에서 온다.
 
 const STORAGE_KEY = "bm_email_popup_v1";
-// 결제 화면을 만들 때 이 저장 칸의 코드가 붙는다 (src/lib/shopify.ts createStorefrontCheckout)
-const DISCOUNT_STORAGE_KEY = "affiliate_discount";
 const PREVIEW_PARAM = "email_popup_preview";
+// 미리보기에서 특정 항목(예: 세일 기간 항목) 지정 — ?email_popup_preview=1&email_popup_handle=b2c-holiday-sale
+const PREVIEW_HANDLE_PARAM = "email_popup_handle";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -66,7 +65,7 @@ function BalancedLines({ text }: { text: string }) {
   );
 }
 
-type Step = "form" | "code";
+type Step = "form" | "sent";
 type View = "hidden" | "modal" | "tab";
 
 export function EmailPopup() {
@@ -84,6 +83,7 @@ export function EmailPopup() {
   // 미리보기(?email_popup_preview=1)는 첫 진입 주소로 정하고, 페이지를 옮겨도 미리보기로 유지한다.
   // 미리보기 상태는 메모리에만 두어 테스터 브라우저의 실제 노출 기록을 건드리지 않는다
   const [isPreview] = useState(() => new URLSearchParams(search).get(PREVIEW_PARAM) === "1");
+  const [previewHandle] = useState(() => new URLSearchParams(search).get(PREVIEW_HANDLE_PARAM) || "");
   const previewStoreRef = useRef<PopupStorage>({});
   const read = useCallback(() => (isPreview ? previewStoreRef.current : readStorage()), [isPreview]);
   const write = useCallback(
@@ -97,12 +97,12 @@ export function EmailPopup() {
   // 설정 조회 — 미리보기는 미노출 항목도 그대로 읽어 바로 띄운다. 메타객체를 못 읽으면 기본 문구로
   useEffect(() => {
     if (!isPreview) {
-      // 이미 코드를 받았거나 숨김 기간이면 설정을 읽을 필요가 없다
+      // 이미 구독 요청을 했거나 숨김 기간이면 설정을 읽을 필요가 없다
       const stored = readStorage();
       if (stored.revealed || (stored.hiddenUntil && stored.hiddenUntil > Date.now())) return;
     }
-    const fallback = { ...EMAIL_POPUP_DEFAULTS, couponCode: EMAIL_POPUP_PLACEHOLDER_CODE, delaySeconds: 0 };
-    fetchEmailPopupConfig(isPreview)
+    const fallback = { ...EMAIL_POPUP_DEFAULTS, delaySeconds: 0 };
+    fetchEmailPopupConfig(isPreview, previewHandle)
       .then((c) => {
         if (c) setConfig(isPreview ? { ...c, delaySeconds: 0 } : c);
         else if (isPreview) setConfig(fallback);
@@ -110,11 +110,11 @@ export function EmailPopup() {
       .catch(() => {
         if (isPreview) setConfig(fallback);
       });
-  }, [isPreview]);
+  }, [isPreview, previewHandle]);
 
   const excluded = !!config && config.excludedPaths.some((p) => pathname.startsWith(p));
 
-  // 노출 판단: 로그인 고객·제외 페이지·이 브라우저에서 이미 코드를 받음·숨김 기간이면 안 띄운다
+  // 노출 판단: 로그인 고객·제외 페이지·이 브라우저에서 이미 구독 요청함·숨김 기간이면 안 띄운다
   useEffect(() => {
     if (!config) return;
     if (view === "modal") {
@@ -146,7 +146,7 @@ export function EmailPopup() {
 
   const closeModal = useCallback(() => {
     const stored = read();
-    if (step === "code" || stored.revealed) {
+    if (step === "sent" || stored.revealed) {
       setView("hidden");
       return;
     }
@@ -167,41 +167,27 @@ export function EmailPopup() {
     setView("hidden");
   };
 
-  // 이메일을 Shopify 구독자로 등록(api/popup-subscribe)한 뒤 코드를 보여준다. 미리보기에서도 실제로 등록된다
+  // Klaviyo 쿠폰 리스트에 구독 요청 → 확인 메일 안내. 미리보기에서도 실제로 요청된다(확인 메일 발송)
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!config) return;
     const value = email.trim();
     if (!EMAIL_RE.test(value)) {
       setError("Enter a valid email address.");
       return;
     }
     setError(null);
+    // 봇용 숨김 칸이 채워졌으면 요청하지 않고 성공처럼 보여준다
+    if (honeypot.trim()) {
+      setStep("sent");
+      return;
+    }
     setSubmitting(true);
     try {
-      const res = await fetch("/api/popup-subscribe", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: value, website: honeypot }),
-      });
-      if (res.status === 400) {
-        setError("Enter a valid email address.");
-        return;
-      }
-      if (res.status === 429) {
-        setError("Please try again in a minute.");
-        return;
-      }
-      if (!res.ok) {
-        setError("Something went wrong. Please try again.");
-        return;
-      }
+      await requestCouponSubscription(value, config.offer, "popup");
       write({ revealed: true });
-      track("popup_submit");
-      // Klaviyo: 이메일을 아는 순간 고객 식별 (이후 상품 조회·장바구니 기록이 이 고객에 연결됨)
-      klaviyoIdentify(value);
-      // 코드를 복사하지 않고 닫아도 결제에 붙도록 공개 시점에 바로 저장한다 (팝업은 이 브라우저에서 다시 안 뜸)
-      applyCode();
-      setStep("code");
+      track("popup_submit", { offer: config.offer });
+      setStep("sent");
     } catch {
       setError("Something went wrong. Please try again.");
     } finally {
@@ -209,41 +195,11 @@ export function EmailPopup() {
     }
   };
 
-  // 팝업 코드를 결제용 저장 칸에 넣는다. 반환값: 결제에 자동으로 붙는지 여부
-  const applyCode = (): boolean => {
-    if (!config) return false;
-    // 자리표시 코드는 결제에 붙이지 않는다 (미리보기 전용)
-    if (config.couponCode === EMAIL_POPUP_PLACEHOLDER_CODE) return false;
-    // 할인 링크(/discount/코드)로 받은 다른 코드가 있으면 덮어쓰지 않는다 — 파트너 할인·귀속 보호
-    let existing: string | null = null;
-    try {
-      existing = localStorage.getItem(DISCOUNT_STORAGE_KEY);
-    } catch {
-      // 무시
-    }
-    if (existing && existing.toUpperCase() !== config.couponCode) return false;
-    try {
-      localStorage.setItem(DISCOUNT_STORAGE_KEY, config.couponCode);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-
-  const handleCopy = () => {
-    if (!config) return;
-    track("popup_coupon_copy");
-    // 클립보드는 결과를 기다리지 않는다 — 브라우저가 응답하지 않아도 안내·결제 적용은 진행
-    navigator.clipboard?.writeText(config.couponCode).catch(() => {});
-    // 다른 코드가 이미 저장돼 자동 적용이 안 되면, 결제 화면에 직접 넣으라고 정확히 안내한다
-    if (applyCode()) toast.success("Your code will be applied at checkout");
-    else toast.success("Code copied. Enter it at checkout.");
-  };
-
   if (!config || view === "hidden") return null;
 
   const title = config.title.split("{pct}").join(config.discountLabel);
   const successTitle = config.successTitle.split("{pct}").join(config.discountLabel);
+  const successMessage = config.successMessage.split("{pct}").join(config.discountLabel);
 
   if (view === "tab") {
     return (
@@ -370,20 +326,11 @@ export function EmailPopup() {
                 <DialogPrimitive.Title className="text-xl font-extrabold leading-snug md:text-[26px]">
                   <BalancedLines text={successTitle} />
                 </DialogPrimitive.Title>
-                <p className="text-balance text-sm leading-relaxed text-neutral-700">{config.successMessage}</p>
-                <button
-                  type="button"
-                  onClick={handleCopy}
-                  className="flex h-16 w-full items-center justify-center gap-4 rounded-md border-[3px] border-dotted border-neutral-900 text-xl font-extrabold tracking-wide"
-                  aria-label={`Copy code ${config.couponCode}`}
-                >
-                  {config.couponCode}
-                  <Copy className="h-6 w-6" aria-hidden="true" />
-                </button>
-                <p className="text-xs text-neutral-600">{config.codeNote}</p>
+                <p className="text-balance text-sm leading-relaxed text-neutral-700">{successMessage}</p>
+                <p className="text-xs text-neutral-600">Can't find it? Check your spam or promotions folder.</p>
                 <Link
                   to={shopHref}
-                  onClick={() => { handleCopy(); closeModal(); }}
+                  onClick={closeModal}
                   className="flex h-12 w-full items-center justify-center rounded-md bg-neutral-900 text-sm font-bold tracking-[0.12em] text-white"
                 >
                   SHOP NOW

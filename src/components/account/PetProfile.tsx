@@ -11,6 +11,9 @@ import {
 import {
   updateEmailMarketingConsent, updatePetProfile, EmailMarketingState, PetType,
 } from '@/lib/customer-account';
+import { useAuthStore } from '@/stores/authStore';
+import { IS_B2C_SITE } from '@/lib/site';
+import { requestCouponSubscription, resolveOffer } from '@/lib/subscribe-offer';
 
 // Set by AuthCallback when a new customer is not subscribed or has no pet info yet.
 const PET_PROMPT_SESSION_KEY = 'pet_profile_prompt';
@@ -303,6 +306,14 @@ export function PetProfilePrompt() {
     try {
       const update: PetProfileUpdate = { petType: data.petType, petBirthday: data.petBirthday };
       if (consentChanged) update.emailMarketingState = await updateEmailMarketingConsent(subscribed);
+      // B2C: 가입 직후 동의하면 쿠폰 리스트에도 신청 → 확인 메일 → 첫 주문 쿠폰 메일 (실패해도 저장은 유지)
+      const { user, isB2B } = useAuthStore.getState();
+      if (IS_B2C_SITE && consentChanged && subscribed && user?.email && !isB2B) {
+        const email = user.email;
+        resolveOffer(false)
+          .then((offer) => requestCouponSubscription(email, offer, 'signup'))
+          .catch((err) => console.error(err));
+      }
       if (petChanged && !cleared) {
         await updatePetProfile(data.customerId, { petType, petBirthday: petBirthday || null });
         update.petType = petType;
