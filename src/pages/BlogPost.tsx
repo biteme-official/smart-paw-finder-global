@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { SITE_URL } from '@/lib/site';
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { ChevronLeft, Clock, Tag, ArrowRight, ExternalLink, Info, Lightbulb, AlertTriangle } from "lucide-react";
 import { Header } from "@/components/layout/Header";
@@ -19,7 +20,7 @@ function ArticleSchema({ post }: { post: BlogPostType }) {
     datePublished: post.publishedAt,
     description: post.description,
     image: post.coverImage,
-    mainEntityOfPage: `https://smartpawfinder.com/blog/${post.slug}`,
+    mainEntityOfPage: `${SITE_URL}/blog/${post.slug}`,
   };
 
   return (
@@ -133,6 +134,11 @@ export default function BlogPost() {
 
   useEffect(() => {
     if (post) {
+      document.getElementById('server-route-jsonld')?.remove();
+      const canonical = document.querySelector('link[rel="canonical"]');
+      if (canonical) canonical.setAttribute('href', `${SITE_URL}/blog/${post.slug}`);
+      const ogUrl = document.querySelector('meta[property="og:url"]');
+      if (ogUrl) ogUrl.setAttribute('content', `${SITE_URL}/blog/${post.slug}`);
       document.title = `${post.title} | Biteme Blog`;
       const metaDesc = document.querySelector('meta[name="description"]');
       if (metaDesc) metaDesc.setAttribute("content", post.description);

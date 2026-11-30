@@ -1,3 +1,4 @@
+import { useRouteHead } from '@/lib/useRouteHead';
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Header } from "@/components/layout/Header";
@@ -11,6 +12,7 @@ import { Clock, ArrowRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export default function BlogList() {
+  useRouteHead('/blog', 'Blog | BITE ME — K-Pet Lifestyle Tips & Guides', 'Explore BITE ME guides on dog toys, treats, and K-Pet lifestyle.');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const categories = getAllCategories();
 

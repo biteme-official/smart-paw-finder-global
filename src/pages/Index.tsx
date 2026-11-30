@@ -1,3 +1,4 @@
+import { useRouteHead } from '@/lib/useRouteHead';
 import { useSearchParams } from "react-router-dom";
 import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
@@ -15,6 +16,7 @@ import { useScrollRestoration } from "@/hooks/useScrollRestoration";
 import { ScrollToTop } from "@/components/ui/ScrollToTop";
 
 const Index = () => {
+  useRouteHead('/', 'BITE ME | Premium K-Pet Lifestyle Brand — Dog Toys & Treats', 'Shop the trendiest K-Pet lifestyle brand. Discover premium dog toys, healthy treats, and stylish supplies designed for modern pet parents. Worldwide shipping from BITE ME.');
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedCollection = searchParams.get("collection");
   const searchQuery = searchParams.get("q") || "";
