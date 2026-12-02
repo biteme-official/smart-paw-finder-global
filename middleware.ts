@@ -19,7 +19,7 @@ const FEED_MARKET_VALUE = 'us';
 const GOOGLE_CLICK_PARAMS = ['gclid', 'gbraid', 'wbraid', 'srsltid'];
 
 const STAY_COOKIE = 'us_mall_stay';
-const STAY_MAX_AGE = 60 * 60 * 2; // 2시간 — 장바구니·체크아웃까지 충분한 시간
+const STAY_MAX_AGE = 60 * 60 * 24 * 7; // 7일 — 광고로 들어온 고객이 며칠 뒤 다시 와도 미국몰 유지 (머무는 동안 매 요청마다 갱신)
 
 function isGoogleShoppingVisit(url: URL): boolean {
   if (url.searchParams.get(FEED_MARKET_PARAM) === FEED_MARKET_VALUE) return true;
