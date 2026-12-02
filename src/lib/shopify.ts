@@ -5,6 +5,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { isLoggedIn as isCustomerLoggedIn } from '@/lib/customer-auth';
 import { IS_B2C_SITE } from '@/lib/site';
 import { getAttributionCartAttributes } from '@/lib/affiliate';
+import { getCheckoutTrackingAttributes } from '@/lib/checkout-tracking';
 import { getCachedStorefrontCustomerToken, fetchCustomerAccount } from '@/lib/customer-account';
 
 // Shopify API - requests go through the server proxy which handles authentication
@@ -1501,19 +1502,27 @@ export async function fetchCartDiscountPreview(
      input.discountCodes = [discountCode];
    }
 
-   // B2C 어필리에이트: 파트너 링크로 들어온 고객이면 주문 속성(_aff 등, 결제 화면에 안 보임)으로 코드 전달
-   // B2C 사이트 주문 표시(_site=b2c, 결제 화면에 안 보임): 스토어를 B2B·B2C가 같이 쓰므로
-   // Shopify 맞춤 픽셀이 이 표시가 있는 주문만 B2C GA4(G-LKM994B6GS)로 보낸다.
-   if (IS_B2C_SITE) {
-     input.attributes = [{ key: '_site', value: 'b2c' }, ...getAttributionCartAttributes()];
-   }
-
    // B2C 사이트는 고객 정보를 넘기지 않는다 — 넘기면 B2B 태그 고객에게 Shopify 자동 도매 할인이 붙는다.
    // B2B 사이트에서 로그인한 고객은 결제 페이지에도 로그인 상태로 넘겨야 도매 할인이 붙는다.
    // 토큰을 못 얻으면 비회원 결제로 보내지 않고 다시 로그인시킨다.
    const withCustomer = hasCustomerSession() && !IS_B2C_SITE;
+
+   // GA4 분류 표시(_site=b2b / _site=b2c / _test=1, 결제 화면에 안 보임): 스토어를 B2B·B2C가 같이 쓰므로
+   // Shopify 맞춤 픽셀이 이 표시로 B2B GA4 / D2C GA4 / 전송 안 함을 나눈다 (src/lib/checkout-tracking.ts)
+   const [trackingAttributes, storefrontToken] = await Promise.all([
+     getCheckoutTrackingAttributes(),
+     withCustomer ? createStorefrontCustomerToken() : Promise.resolve(null),
+   ]);
+
+   // B2C 어필리에이트: 파트너 링크로 들어온 고객이면 주문 속성(_aff 등, 결제 화면에 안 보임)으로 코드 전달
+   const attributes = IS_B2C_SITE
+     ? [...trackingAttributes, ...getAttributionCartAttributes()]
+     : trackingAttributes;
+   if (attributes.length > 0) {
+     input.attributes = attributes;
+   }
+
    if (withCustomer) {
-     const storefrontToken = await createStorefrontCustomerToken();
      if (!storefrontToken) return reloginForCheckout();
      input.buyerIdentity = { customerAccessToken: storefrontToken };
    }
