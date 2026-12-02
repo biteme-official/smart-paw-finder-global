@@ -6,7 +6,8 @@
 //   _site=b2b      biteme.one에서 로그인한 고객에게 B2B 태그 → B2B GA4(G-H7171JQ75N)
 //   _site=b2c      biteme-us.com 주문 → D2C GA4 (표시 없는 주문도 D2C GA4)
 //   _ga_client / _ga_session
-//                  B2B 주문만: biteme.one의 _ga, _ga_H7171JQ75N 쿠키 값.
+//                  biteme.one 주문 전부(로그인 여부 무관): biteme.one의 _ga, _ga_H7171JQ75N 쿠키 값.
+//                  픽셀은 _site=b2b 주문에서만 이 값을 쓴다.
 //                  결제 화면(shop.biteme-us.com)은 도메인이 달라 biteme.one 쿠키를 못 읽으므로
 //                  주문 속성으로 넘겨 B2B 사이트 방문 세션과 구매를 이어 붙인다.
 // 밑줄(_)로 시작하는 속성은 결제 화면에 보이지 않는다.
@@ -62,9 +63,10 @@ export async function getCheckoutTrackingAttributes(): Promise<CartAttribute[]> 
 
   // 태그를 못 받아 왔으면(응답 실패·빈 응답) 로그인 때 확인해 둔 B2B 여부를 쓴다
   const isB2B = loggedIn && (hasTag('B2B') || (!tags?.length && knownB2B));
-  if (!isB2B) return attrs;
+  if (isB2B) attrs.unshift({ key: '_site', value: 'b2b' });
 
-  attrs.unshift({ key: '_site', value: 'b2b' });
+  // biteme.one 방문 세션 값은 로그인·B2B 여부와 상관없이 항상 넘긴다.
+  // (픽셀은 _site=b2b 주문에서만 이 값을 쓴다. 표시가 빠진 주문도 나중에 어느 세션이었는지 대조할 수 있게 남김)
   const gaClient = readCookie('_ga');
   const gaSession = readCookie(B2B_GA4_SESSION_COOKIE);
   if (gaClient) attrs.push({ key: '_ga_client', value: gaClient });
