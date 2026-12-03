@@ -650,7 +650,7 @@ export default function ProductDetail() {
           </nav>
           <h1 className="text-xl font-bold text-foreground mb-2">{product.title}</h1>
           <div className="flex items-baseline gap-2">
-            <PriceTag amount={price.amount} currencyCode={price.currencyCode} variantId={selectedVariant?.id} className="text-2xl font-bold text-foreground" originalClassName="text-base" />
+            <PriceTag amount={price.amount} currencyCode={price.currencyCode} variantId={selectedVariant?.id} productId={product.id} className="text-2xl font-bold text-foreground" originalClassName="text-base" />
           </div>
         </div>
 

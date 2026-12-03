@@ -1,6 +1,6 @@
 import { formatPrice } from '@/lib/shopify';
 import { useAuthStore } from '@/stores/authStore';
-import { AUTO_DISCOUNT_BADGE, getAutoDiscountRate, getDisplayDiscountRate } from '@/lib/autoDiscount';
+import { useAutoDiscounts } from '@/lib/autoDiscount';
 
 interface PriceTagProps {
   amount: string;
@@ -9,14 +9,18 @@ interface PriceTagProps {
   originalClassName?: string;
   /** 옵션 ID — 자동 할인(블프 등) 표시용 */
   variantId?: string;
+  /** 상품 ID — 상품 전체에 걸린 자동 할인 표시용 */
+  productId?: string;
 }
 
-export function PriceTag({ amount, currencyCode, className = '', originalClassName = '', variantId }: PriceTagProps) {
+export function PriceTag({ amount, currencyCode, className = '', originalClassName = '', variantId, productId }: PriceTagProps) {
   const isB2B = useAuthStore((s) => s.isB2B);
   const discountRate = useAuthStore((s) => s.b2bDiscountRate);
+  const autoDiscounts = useAutoDiscounts();
+  const eventDiscount = autoDiscounts.find(variantId, productId);
 
   // 일반 고객(비로그인 포함)은 자동 할인, 도매 고객은 도매 할인 + 자동 할인 합산
-  const rate = getDisplayDiscountRate(isB2B, discountRate, variantId);
+  const rate = autoDiscounts.displayRate(isB2B, discountRate, variantId, productId);
 
   if (!rate) {
     return <span className={className} translate="no">{formatPrice(amount, currencyCode)}</span>;
@@ -33,9 +37,9 @@ export function PriceTag({ amount, currencyCode, className = '', originalClassNa
       <span className={`line-through text-muted-foreground ${originalClassName}`} translate="no">
         {formatPrice(amount, currencyCode)}
       </span>
-      {getAutoDiscountRate(variantId) > 0 && (
+      {eventDiscount && (
         <span className="inline-flex items-center rounded-full bg-[#111111] px-2 py-0.5 text-xs font-extrabold tracking-wide text-[#B2EE2B]">
-          {AUTO_DISCOUNT_BADGE}
+          {eventDiscount.badge}
         </span>
       )}
       <span className="inline-flex items-center rounded-full bg-[#B2EE2B] px-2 py-0.5 text-xs font-extrabold text-[#111111]">

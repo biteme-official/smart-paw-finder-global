@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { useProductReviewSummary } from "@/hooks/useProductReview";
 import { useFavoriteAction } from "@/hooks/useFavoriteAction";
 import { useAuthStore } from "@/stores/authStore";
-import { AUTO_DISCOUNT_BADGE, getAutoDiscountRate, getDisplayDiscountRate } from "@/lib/autoDiscount";
+import { useAutoDiscounts } from "@/lib/autoDiscount";
 
 export interface ProductCardBadge {
   label: string;
@@ -42,6 +42,7 @@ export function ProductCard({ product, badge, onAddToCart, onClick, isSoldOut = 
   const { avgRating, count } = useProductReviewSummary(numericId);
   const isB2B = useAuthStore((s) => s.isB2B);
   const b2bDiscountRate = useAuthStore((s) => s.b2bDiscountRate);
+  const autoDiscounts = useAutoDiscounts();
 
   const image = product.node.images.edges[0]?.node;
   const price = product.node.priceRange.minVariantPrice;
@@ -50,9 +51,9 @@ export function ProductCard({ product, badge, onAddToCart, onClick, isSoldOut = 
   // 최저가 옵션 기준. 일반 고객(비로그인 포함)은 Shopify 자동 할인(블프 등),
   // B2B 고객은 도매 할인에 자동 할인을 겹친 합산 할인율 (결제와 같은 계산).
   const minVariant = product.node.variants?.edges?.find(({ node }) => node.price.amount === price.amount)?.node;
-  const rate = getDisplayDiscountRate(isB2B, b2bDiscountRate, minVariant?.id);
+  const rate = autoDiscounts.displayRate(isB2B, b2bDiscountRate, minVariant?.id, product.node.id);
   const showDiscount = rate > 0 && !isSoldOut;
-  const isEventDiscount = getAutoDiscountRate(minVariant?.id) > 0;
+  const eventDiscount = autoDiscounts.find(minVariant?.id, product.node.id);
   const saleAmt = (originalAmt * (1 - rate)).toFixed(2);
   const discountPercent = Math.round(rate * 100);
 
@@ -93,9 +94,9 @@ export function ProductCard({ product, badge, onAddToCart, onClick, isSoldOut = 
         )}
 
         {/* 행사 배지: 이미지 오른쪽 아래 원형 */}
-        {showDiscount && isEventDiscount && (
-          <span className="absolute bottom-2 right-2 z-10 flex flex-col h-12 w-12 items-center justify-center rounded-full bg-[#111111] text-center text-[9px] font-extrabold leading-[1.1] text-[#B2EE2B] md:h-14 md:w-14 md:text-[10px]">
-            {AUTO_DISCOUNT_BADGE.split(' ').map((w) => <span key={w}>{w}</span>)}
+        {showDiscount && eventDiscount && (
+          <span className={`absolute bottom-2 right-2 z-10 flex flex-col h-12 w-12 items-center justify-center rounded-full bg-[#111111] text-center font-extrabold leading-[1.1] text-[#B2EE2B] md:h-14 md:w-14 ${eventDiscount.badge.split(' ').some((w) => w.length > 6) ? "text-[7px] md:text-[8px]" : "text-[9px] md:text-[10px]"}`}>
+            {eventDiscount.badge.split(' ').map((w) => <span key={w}>{w}</span>)}
           </span>
         )}
 

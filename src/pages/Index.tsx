@@ -3,6 +3,7 @@ import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
 import { HeroBanner } from "@/components/home/HeroBanner";
 import { PopularProducts } from "@/components/home/PopularProducts";
+import { SaleProducts } from "@/components/home/SaleProducts";
 import { JustOpened } from "@/components/home/JustOpened";
 import { InstagramReels } from "@/components/home/InstagramReels";
 import { CategoryIcons } from "@/components/home/categories/CategoryIcons";
@@ -55,6 +56,7 @@ const Index = () => {
         <div className="flex flex-col gap-9 md:gap-0">
           <HeroBanner />
           <CategoryIcons onSelect={handleCollectionSelect} />
+          <SaleProducts />
           <PopularProducts />
           <JustOpened />
           <PromoBanner />

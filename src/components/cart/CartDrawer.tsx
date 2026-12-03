@@ -15,7 +15,7 @@ import { ShoppingCart, Minus, Plus, Trash2, ExternalLink, Loader2, AlertTriangle
 import { useCartStore } from "@/stores/cartStore";
 import { formatPrice } from "@/lib/shopify";
 import { useAuthStore } from "@/stores/authStore";
-import { getAutoDiscountRate } from "@/lib/autoDiscount";
+import { useAutoDiscounts } from "@/lib/autoDiscount";
 import { IS_B2C_SITE } from "@/lib/site";
 import { useCartDiscountPreview } from "@/hooks/useCartDiscountPreview";
 
@@ -70,6 +70,7 @@ export const CartDrawer = ({ open: controlledOpen, onOpenChange, showTrigger = t
 
   const totalItems = getTotalItems();
   const currencyCode = items[0]?.price.currencyCode || 'USD';
+  const autoDiscounts = useAutoDiscounts();
 
   // Calculate total price from selected items only (or all if none selected)
   const { totalPrice, autoDiscountedTotal, selectedCount } = useMemo(() => {
@@ -86,7 +87,7 @@ export const CartDrawer = ({ open: controlledOpen, onOpenChange, showTrigger = t
     // Shopify는 도매 최소 금액을 자동 할인(블프 등)을 뺀 금액으로 판단한다
     const autoTotal = itemsToCalculate.reduce((sum, item) => {
       const price = parseFloat(item.price.amount) || 0;
-      return sum + price * (1 - getAutoDiscountRate(item.variantId)) * (item.quantity || 0);
+      return sum + price * (1 - autoDiscounts.rate(item.variantId, item.product.node.id)) * (item.quantity || 0);
     }, 0);
 
     return {
@@ -94,7 +95,7 @@ export const CartDrawer = ({ open: controlledOpen, onOpenChange, showTrigger = t
       autoDiscountedTotal: autoTotal,
       selectedCount: selectedItems.size > 0 ? selectedItems.size : items.length
     };
-  }, [items, selectedItems]);
+  }, [items, selectedItems, autoDiscounts]);
 
   // B2C: 결제로 넘어갈 상품(선택 상품)으로 Shopify 할인 미리보기 — 결제 화면과 같은 금액
   const checkoutItems = selectedItems.size > 0

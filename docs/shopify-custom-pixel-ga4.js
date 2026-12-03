@@ -1,38 +1,47 @@
-// Shopify 맞춤 픽셀: B2C(biteme-us.com) 주문의 결제 화면 이벤트 → B2C GA4(G-LKM994B6GS)
+// Shopify 맞춤 픽셀: 결제 화면 이벤트 → B2B GA4(G-H7171JQ75N) 또는 D2C GA4(G-LKM994B6GS)
 //
-// 넣는 곳: Shopify 관리자 → 설정 → 고객 이벤트 → 맞춤 픽셀 추가 → 이 파일 내용을 통째로 붙여넣기
+// 넣는 곳: Shopify 관리자 → 설정 → 고객 이벤트 → 기존 맞춤 픽셀(B2C GA4) 열기 → 내용을 이 파일로 통째로 바꿔 저장
 // (이 파일은 사이트 코드에서 쓰이지 않는다. Shopify 관리자에 넣을 코드의 원본 보관용)
 //
 // 보내는 이벤트 (begin_checkout은 사이트의 장바구니 Checkout / Buy Now 버튼에서 보낸다)
 //   Shopify 신호                         → GA4 이벤트
 //   checkout_shipping_info_submitted     → add_shipping_info (배송 방법 이름 = shipping_tier)
 //   payment_info_submitted               → add_payment_info
-//   checkout_completed                   → purchase (transaction_id = 주문 ID, value = 할인 후 상품 금액)
+//   checkout_completed                   → purchase (transaction_id = Shopify 주문 ID, value = 할인 후 상품 금액)
+//
+// 어느 GA4로 보내는지 (주문 속성은 사이트가 장바구니를 만들 때 붙임: src/lib/checkout-tracking.ts)
+//   1) _test=1      고객 태그에 test → 아무 데도 보내지 않음 (test 계정은 B2B 태그도 있어서 가장 먼저 본다)
+//   2) _site=b2b    biteme.one에서 로그인한 B2B 태그 고객 → B2B GA4
+//   3) 그 외 전부    _site=b2c(biteme-us.com) 주문 + 표시 없는 biteme.one 주문 → D2C GA4
 //
 // 동작
-// - 주문 속성 _site=b2c 가 있는 결제만 보낸다. (biteme-us.com 사이트가 장바구니를 만들 때 붙임: src/lib/shopify.ts)
-//   B2B 사이트(biteme.one) 결제에는 이 표시가 없으므로 아무것도 하지 않는다. → B2B/B2C 데이터 분리
 // - 위 3개 이벤트만 보낸다. page_view, scroll, session_start 같은 자동 이벤트는 보내지 않는다.
 //   (gtag.js를 불러오지 않고, gtag.js가 쓰는 것과 같은 GA4 수집 주소로 이 3개 이벤트만 직접 보낸다.
 //    gtag.js를 픽셀 안에서 불러오면 픽셀의 격리된 틀(sandbox)에서 페이지 조회·스크롤을 자동으로 보내고,
 //    쿠키를 읽지 못해 매번 새 세션을 시작한다.)
 // - 사이트 방문과 같은 사람·같은 세션으로 이어 붙인다:
-//   _ga 쿠키 → 방문자 ID(cid), _ga_LKM994B6GS 쿠키 → 세션 ID(sid)·세션 횟수(sct)
-//   (두 쿠키 모두 biteme-us.com 전체 공용이라 결제 화면 shop.biteme-us.com에서도 읽힌다)
-//   → 구매가 사이트에 들어온 유입 경로(이메일, 광고 등) 세션에 그대로 붙는다.
-//   세션 쿠키가 없을 때만(사이트를 거치지 않고 결제 화면에 바로 온 경우) 새 세션으로 보낸다.
+//   · D2C: 결제 화면(shop.biteme-us.com)에서 읽히는 biteme-us.com 공용 쿠키
+//          _ga → 방문자 ID(cid), _ga_LKM994B6GS → 세션 ID(sid)·세션 횟수(sct)
+//   · B2B: biteme.one 쿠키는 결제 화면 도메인과 달라 읽히지 않는다.
+//          그래서 사이트가 결제 직전 biteme.one의 _ga, _ga_H7171JQ75N 값을
+//          주문 속성 _ga_client, _ga_session으로 넘기고, 픽셀은 그 값을 쓴다.
+//   세션 정보가 없을 때만(사이트를 거치지 않고 결제 화면에 바로 온 경우, biteme.one에서 산 D2C 고객 등)
+//   새 세션으로 보낸다 → 유입 경로가 (direct)/(not set)으로 잡힐 수 있다.
 // - 주문 ID를 transaction_id로 보내므로, 완료 화면 새로고침 등으로 다시 실행돼도 GA4가 중복 구매로 세지 않는다.
 // - 배송·결제 정보는 같은 결제 화면에서 고객이 고쳐 다시 제출해도 한 번만 보낸다.
 // - Shop Pay·Apple Pay 같은 간편결제는 배송·결제 입력 단계를 건너뛰므로 그 두 이벤트가 없는 구매도 정상이다.
 
-const GA4_ID = 'G-LKM994B6GS';
-const DEBUG = false; // true: 브라우저 콘솔에 [B2C GA4 pixel] 로그 + GA4 DebugView 표시. 테스트 끝나면 false로 바꿔 저장
+const DEBUG = false; // true: 브라우저 콘솔에 [GA4 pixel] 로그 + GA4 DebugView 표시. 테스트 끝나면 false로 바꿔 저장
+
+const DESTINATIONS = {
+  b2b: { label: 'B2B', ga4Id: 'G-H7171JQ75N', fallbackKey: 'bm_b2b_ga4_fallback' },
+  d2c: { label: 'D2C', ga4Id: 'G-LKM994B6GS', fallbackKey: 'bm_b2c_ga4_fallback' },
+};
 
 const COLLECT_URL = 'https://www.google-analytics.com/g/collect';
-const SESSION_COOKIE = `_ga_${GA4_ID.replace(/^G-/, '')}`; // _ga_LKM994B6GS
 
 function log(...args) {
-  if (DEBUG) console.log('[B2C GA4 pixel]', ...args);
+  if (DEBUG) console.log('[GA4 pixel]', ...args);
 }
 
 function toNumber(money) {
@@ -66,11 +75,12 @@ async function readCookie(name) {
 
 // _ga "GA1.1.123456789.1700000000" → 방문자 ID "123456789.1700000000"
 function parseClientId(ga) {
+  if (!ga) return undefined;
   const parts = ga.split('.');
   return parts.length >= 4 ? parts.slice(2).join('.') : undefined;
 }
 
-// _ga_LKM994B6GS → { sid: 세션 ID, sct: 세션 횟수 }
+// _ga_XXXX → { sid: 세션 ID, sct: 세션 횟수 }
 //   새 형식 "GS2.1.s1700000000$o3$g1$t1700000100$j0$l0$h0"
 //   옛 형식 "GS1.1.1700000000.3.1.1700000100.0.0.0"
 function parseSession(value) {
@@ -86,40 +96,66 @@ function parseSession(value) {
   return parts.length >= 4 && parts[2] ? { sid: parts[2], sct: parts[3] || '1' } : null;
 }
 
-// 사이트 쿠키가 없을 때 만든 방문자·세션을 결제 탭 안에서 이어 쓰기 위한 저장소
+function getAttributes(checkout) {
+  const map = {};
+  (checkout.attributes || []).forEach((a) => {
+    if (a && a.key) map[a.key] = a.value;
+  });
+  return map;
+}
+
+// 결제를 어디로 보낼지: 'b2b' | 'd2c' | null(보내지 않음)
+function classify(checkout) {
+  const attrs = getAttributes(checkout);
+  if (attrs._test === '1') return null;
+  return attrs._site === 'b2b' ? 'b2b' : 'd2c';
+}
+
+// 사이트 세션 정보가 없을 때 만든 방문자·세션을 결제 탭 안에서 이어 쓰기 위한 저장소
 // (결제 완료 화면은 새 페이지로 열리므로, 저장해 두지 않으면 완료 화면에서 세션이 또 새로 시작된다)
-const FALLBACK_KEY = 'bm_b2c_ga4_fallback';
-async function loadFallback() {
+async function loadFallback(key) {
   try {
-    const raw = await browser.sessionStorage.getItem(FALLBACK_KEY);
+    const raw = await browser.sessionStorage.getItem(key);
     return raw ? JSON.parse(raw) : null;
   } catch (e) {
     return null;
   }
 }
-async function saveFallback(value) {
+async function saveFallback(key, value) {
   try {
-    await browser.sessionStorage.setItem(FALLBACK_KEY, JSON.stringify(value));
+    await browser.sessionStorage.setItem(key, JSON.stringify(value));
   } catch (e) {
     // 저장 못 해도 이벤트 전송은 계속
   }
 }
 
-// 방문자·세션 정보는 페이지마다 한 번만 정한다
-let identityReady = null;
-function getIdentity() {
-  if (!identityReady) {
-    identityReady = (async () => {
-      const [ga, session] = await Promise.all([readCookie('_ga'), readCookie(SESSION_COOKIE)]);
-      const clientId = parseClientId(ga);
-      const s = parseSession(session);
+// 사이트 방문자·세션 원본 값 (B2B: 주문 속성, D2C: 결제 화면 쿠키)
+async function readSiteIdentity(dest, checkout) {
+  if (dest === 'b2b') {
+    const attrs = getAttributes(checkout);
+    return { ga: attrs._ga_client || '', session: attrs._ga_session || '', from: '주문 속성' };
+  }
+  const sessionCookie = `_ga_${DESTINATIONS.d2c.ga4Id.replace(/^G-/, '')}`; // _ga_LKM994B6GS
+  const [ga, session] = await Promise.all([readCookie('_ga'), readCookie(sessionCookie)]);
+  return { ga, session, from: '쿠키' };
+}
+
+// 방문자·세션 정보는 페이지마다, 보낼 곳마다 한 번만 정한다
+const identities = {};
+function getIdentity(dest, checkout) {
+  if (!identities[dest]) {
+    identities[dest] = (async () => {
+      const { fallbackKey } = DESTINATIONS[dest];
+      const site = await readSiteIdentity(dest, checkout);
+      const clientId = parseClientId(site.ga);
+      const s = parseSession(site.session);
       let identity;
       if (clientId && s) {
         // 보통의 경우: 사이트 방문자·세션을 그대로 이어 쓴다
         identity = { cid: clientId, sid: s.sid, sct: s.sct, newSession: false, newVisitor: false };
       } else {
-        // 사이트를 거치지 않고 결제 화면에 온 경우: 이 결제 탭 전용 세션 (한 번만 시작)
-        const saved = await loadFallback();
+        // 사이트 세션 정보가 없는 경우: 이 결제 탭 전용 세션 (한 번만 시작)
+        const saved = await loadFallback(fallbackKey);
         if (saved && saved.cid && saved.sid) {
           identity = { cid: clientId || saved.cid, sid: saved.sid, sct: saved.sct || '1', newSession: false, newVisitor: false };
         } else {
@@ -131,27 +167,31 @@ function getIdentity() {
             newSession: !s,
             newVisitor: !clientId,
           };
-          await saveFallback({ cid: identity.cid, sid: identity.sid, sct: identity.sct });
+          await saveFallback(fallbackKey, { cid: identity.cid, sid: identity.sid, sct: identity.sct });
         }
       }
-      log('방문자·세션', { 사이트_방문자_ID: !!clientId, 사이트_세션_이어씀: !!(clientId && s), ...identity });
+      log(`${DESTINATIONS[dest].label} 방문자·세션`, {
+        출처: site.from,
+        사이트_방문자_ID: !!clientId,
+        사이트_세션_이어씀: !!(clientId && s),
+        ...identity,
+      });
       return identity;
     })();
   }
-  return identityReady;
+  return identities[dest];
 }
 
-// _site=b2c 표시가 있는 결제면 checkout을, 아니면 null을 돌려준다
-function getB2CCheckout(event) {
+// 보낼 곳과 checkout을 돌려준다. 보내지 않을 결제면 null
+function route(event) {
   const checkout = event.data && event.data.checkout;
   if (!checkout) return null;
-  const attrs = checkout.attributes || [];
-  const isB2C = attrs.some((a) => a && a.key === '_site' && a.value === 'b2c');
-  if (!isB2C) {
-    log(`${event.name}: B2C 표시 없음 → 보내지 않음`);
+  const dest = classify(checkout);
+  if (!dest) {
+    log(`${event.name}: test 계정 주문 → 보내지 않음`);
     return null;
   }
-  return checkout;
+  return { checkout, dest };
 }
 
 function buildItems(checkout) {
@@ -199,27 +239,29 @@ function encodeItem(item) {
   return fields.filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => k + clean(v)).join('~');
 }
 
-let hitCount = 0;
+const hitCounts = { b2b: 0, d2c: 0 };
 const pageId = String(Math.floor(Math.random() * 2147483647));
 
 // 이벤트 1건을 GA4로 보낸다 (gtag.js가 보내는 것과 같은 수집 주소·형식)
-async function send(name, event, { currency, items, ...params }) {
-  const id = await getIdentity();
+async function send(dest, checkout, name, event, { currency, items, ...params }) {
+  const { ga4Id, label } = DESTINATIONS[dest];
+  const id = await getIdentity(dest, checkout);
   const ctx = event.context || {};
   const doc = ctx.document || {};
   const nav = ctx.navigator || {};
   const screen = (ctx.window && ctx.window.screen) || {};
+  const hit = ++hitCounts[dest];
 
   const q = new URLSearchParams();
   q.set('v', '2');
-  q.set('tid', GA4_ID);
+  q.set('tid', ga4Id);
   q.set('cid', id.cid);
   q.set('sid', id.sid);
   q.set('sct', id.sct);
   q.set('seg', '1'); // 참여 세션
   q.set('_p', pageId);
-  q.set('_s', String(++hitCount));
-  if (id.newSession && hitCount === 1) {
+  q.set('_s', String(hit));
+  if (id.newSession && hit === 1) {
     q.set('_ss', '1'); // 사이트 세션이 없을 때만: 이 이벤트로 새 세션 시작
     q.set('_nsi', '1');
     if (id.newVisitor) q.set('_fv', '1');
@@ -243,21 +285,22 @@ async function send(name, event, { currency, items, ...params }) {
 
   try {
     await fetch(`${COLLECT_URL}?${q.toString()}`, { method: 'POST', mode: 'no-cors', keepalive: true });
-    log(`${name} 전송`, { currency, ...params, items });
+    log(`${label} GA4(${ga4Id}) ${name} 전송`, { currency, ...params, items });
   } catch (e) {
-    log(`${name} 전송 실패`, e);
+    log(`${label} GA4 ${name} 전송 실패`, e);
   }
 }
 
 // 배송 정보 입력 완료 → add_shipping_info
 analytics.subscribe('checkout_shipping_info_submitted', async (event) => {
-  const checkout = getB2CCheckout(event);
-  if (!checkout || !once(checkout, 'add_shipping_info')) return;
+  const r = route(event);
+  if (!r || !once(r.checkout, 'add_shipping_info')) return;
+  const { checkout, dest } = r;
 
   const delivery = checkout.delivery && checkout.delivery.selectedDeliveryOptions;
   const shippingTier = (delivery && delivery[0] && delivery[0].title) || undefined;
 
-  await send('add_shipping_info', event, {
+  await send(dest, checkout, 'add_shipping_info', event, {
     currency: checkout.currencyCode,
     value: firstNumber(checkout.subtotalPrice, checkout.totalPrice), // 상품 금액 기준
     coupon: buildCoupon(checkout),
@@ -268,14 +311,15 @@ analytics.subscribe('checkout_shipping_info_submitted', async (event) => {
 
 // 결제 수단 입력 완료 → add_payment_info
 analytics.subscribe('payment_info_submitted', async (event) => {
-  const checkout = getB2CCheckout(event);
-  if (!checkout || !once(checkout, 'add_payment_info')) return;
+  const r = route(event);
+  if (!r || !once(r.checkout, 'add_payment_info')) return;
+  const { checkout, dest } = r;
 
   // 결제 수단 이름은 Shopify가 이 시점에 넘겨줄 때만 들어간다 (없으면 비워 둠)
   const tx = (checkout.transactions || [])[0];
   const paymentType = (tx && ((tx.paymentMethod && tx.paymentMethod.name) || tx.gateway)) || undefined;
 
-  await send('add_payment_info', event, {
+  await send(dest, checkout, 'add_payment_info', event, {
     currency: checkout.currencyCode,
     value: firstNumber(checkout.subtotalPrice, checkout.totalPrice),
     coupon: buildCoupon(checkout),
@@ -286,17 +330,25 @@ analytics.subscribe('payment_info_submitted', async (event) => {
 
 // 결제 완료 → purchase
 analytics.subscribe('checkout_completed', async (event) => {
-  const checkout = getB2CCheckout(event);
-  if (!checkout || !once(checkout, 'purchase')) return;
+  const r = route(event);
+  if (!r) return;
+  const { checkout, dest } = r;
 
-  const transactionId = (checkout.order && checkout.order.id) || checkout.token;
-  if (!transactionId) return;
+  // transaction_id는 Shopify 숫자 주문 ID(예: 7022474526774)로 통일 — Google & YouTube 앱이 보내던 형식과 같다.
+  // 혹시 gid://shopify/Order/7022474526774 형태로 오면 숫자만 남긴다. 없으면 다른 값으로 대신 보내지 않는다
+  const rawOrderId = checkout.order && checkout.order.id;
+  const orderId = rawOrderId ? String(rawOrderId).replace(/^gid:\/\/shopify\/Order\//, '') : '';
+  if (!/^\d+$/.test(orderId)) {
+    log(rawOrderId ? 'purchase: 숫자 주문 ID 형식 아님 → 보내지 않음' : 'purchase: 주문 ID 없음 → 보내지 않음', rawOrderId);
+    return;
+  }
+  if (!once(checkout, 'purchase')) return;
 
   // value = 할인 후 상품 금액(배송비·세금 전) → Shopify 매출과 같은 기준. 배송비·세금은 shipping, tax로 따로 보낸다
   // (총액에서 배송비를 빼는 방식은 배송비 할인이 있을 때 할인 전 배송비가 빠져 매출이 적게 잡힐 수 있어 쓰지 않음)
   // 관세(Duties)는 GA4에 넣을 항목이 없어 보내지 않는다 → 총액과 value+tax+shipping의 차이 = 관세
   const payload = {
-    transaction_id: String(transactionId),
+    transaction_id: String(orderId),
     currency: checkout.currencyCode,
     value: toNumber(checkout.subtotalPrice),
     tax: toNumber(checkout.totalTax) || 0,
@@ -309,9 +361,10 @@ analytics.subscribe('checkout_completed', async (event) => {
     : undefined;
   const total = toNumber(checkout.totalPrice);
   log('purchase 금액 대조용 (GA4로는 안 보냄)', {
+    보낼_곳: DESTINATIONS[dest].label,
     총액_totalPrice: total,
     'value+tax+shipping': sum,
     '차이(관세 등)': total !== undefined && sum !== undefined ? Math.round((total - sum) * 100) / 100 : undefined,
   });
-  await send('purchase', event, payload);
+  await send(dest, checkout, 'purchase', event, payload);
 });

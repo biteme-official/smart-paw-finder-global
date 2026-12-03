@@ -93,22 +93,8 @@ export function trackBeginCheckout(
   });
 }
 
-// purchase - when user returns from checkout
-export function trackPurchase(
-  transactionId: string,
-  items: GA4Item[],
-  currency: string,
-  value: number,
-  shipping?: number
-) {
-  gtag('event', 'purchase', {
-    transaction_id: transactionId,
-    currency,
-    value,
-    shipping,
-    items,
-  });
-}
+// purchase는 사이트에서 보내지 않는다: Shopify 맞춤 픽셀이 결제 완료 시 주문 ID로 보낸다
+// (docs/shopify-custom-pixel-ga4.js)
 
 // Helper: convert Shopify product node to GA4 item
 export function shopifyToGA4Item(
