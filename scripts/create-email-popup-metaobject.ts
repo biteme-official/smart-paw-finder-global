@@ -164,9 +164,9 @@ const HOLIDAY_FIELDS: { key: string; value: string }[] = [
   { key: 'title', value: 'B2C 홀리데이 세일 5% 팝업' },
   { key: 'active', value: '노출' },
   { key: 'offer', value: 'xmas5' },
-  // 미국 동부 시간 기준 12/4 00:00 ~ 12/20 23:59
-  { key: 'start_at', value: '2026-12-04T05:00:00Z' },
-  { key: 'end_at', value: '2026-12-21T04:59:59Z' },
+  // 한국 시간 기준 12/4 11:00 ~ 12/20 23:59 (자동 할인 시작 시각과 맞춤)
+  { key: 'start_at', value: '2026-12-04T02:00:00Z' },
+  { key: 'end_at', value: '2026-12-20T14:59:59Z' },
   { key: 'discount_label', value: '5%' },
   { key: 'delay_seconds', value: '5' },
   { key: 'hide_days', value: '7' },
