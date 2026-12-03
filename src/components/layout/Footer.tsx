@@ -65,7 +65,8 @@ function AboutContactColumn() {
       <div className="space-y-1.5">
         <p className="text-xs font-semibold text-white uppercase tracking-wide">About us</p>
         <p className="text-xs text-zinc-500 leading-relaxed">
-          © BITE ME Co., Ltd.
+          {/* 미국몰은 Merchant Center 사업자 정보와 같은 공식 영문 법인명 사용 (주식회사 바잇미) */}
+          {IS_B2C_SITE ? "© BITE ME INC." : "© BITE ME Co., Ltd."}
           <br />
           CEO: Jaeeun Kwak
           <br />
@@ -75,7 +76,7 @@ function AboutContactColumn() {
           <br />
           8F, 10 Teheran-ro 20-gil, Gangnam-gu,
           <br />
-          Seoul, Korea
+          {IS_B2C_SITE ? "Seoul, Republic of Korea" : "Seoul, Korea"}
         </p>
       </div>
       <div className="space-y-1.5">

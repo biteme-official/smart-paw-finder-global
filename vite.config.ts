@@ -64,6 +64,20 @@ export default defineConfig(({ mode }) => {
     },
   };
 
+  // B2C 사이트: 검색·Merchant Center가 읽는 사업자 정보(Organization)에 공식 법인명을 넣는다.
+  // 브랜드 표시명(name: BITE ME)은 그대로 두고 legalName만 추가. B2B 사이트(biteme.one)는 그대로.
+  const B2C_LEGAL_NAME = 'BITE ME INC.';
+  const businessNamePlugin: Plugin | false = env.SITE_MODE === 'b2c' && {
+    name: 'b2c-business-name',
+    transformIndexHtml: (html) => {
+      const org = /("@type": "Organization",\r?\n)([ \t]*)/;
+      if (!org.test(html)) {
+        throw new Error('[b2c-business-name] index.html에서 Organization 구조화 데이터를 찾지 못했습니다.');
+      }
+      return html.replace(org, (_m, line: string, indent: string) => `${line}${indent}"legalName": "${B2C_LEGAL_NAME}",\n${indent}`);
+    },
+  };
+
   return {
     server: {
       host: "::",
@@ -73,6 +87,7 @@ export default defineConfig(({ mode }) => {
       react(),
       siteUrlPlugin,
       googleTagPlugin,
+      businessNamePlugin,
       mode === "development" && componentTagger(),
       {
         name: 'shopify-proxy',

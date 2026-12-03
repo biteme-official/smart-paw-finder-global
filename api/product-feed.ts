@@ -8,6 +8,15 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 
 // B2C 사이트는 Vercel 환경변수 VITE_SITE_URL로 자기 도메인 지정 (없으면 B2B 사이트 biteme.one)
 const SITE_URL = process.env.VITE_SITE_URL || 'https://biteme.one';
+const IS_B2C = process.env.SITE_MODE === 'b2c';
+
+// ─── B2C(미국몰) 전용 — Google Merchant Center 쇼핑 연동 ─────────────────────────
+// biteme.one 피드(Meta 카탈로그 등)는 아래 값을 쓰지 않아 기존과 완전히 같다.
+// - 상품 링크에 옵션(variant)을 붙여, 피드 가격과 상품 페이지에 보이는 옵션 가격을 맞춘다.
+// - mkt=us 는 미국 밖에서 열어도 biteme.one으로 넘기지 않는 표시 (middleware.ts 의 FEED_MARKET_PARAM 과 같은 값)
+// - checkout_link_template: Google 쇼핑에서 바로 결제 페이지로 가는 주소. {id} 자리에 g:id(= Shopify Variant ID)가 들어간다.
+const B2C_FEED_MARKET_QUERY = 'mkt=us';
+const B2C_CHECKOUT_LINK_TEMPLATE = 'https://shop.biteme-us.com/cart/{id}:1';
 const DEFAULT_BRAND = 'BITE ME';
 const PRODUCTS_PER_PAGE = 100;
 const MAX_PAGES = 30; // 안전장치 — 최대 3,000개 상품까지 수집
@@ -342,7 +351,9 @@ function buildVariantTitle(productTitle: string, options: { name: string; value:
 function buildFeedItem(product: ShopifyProduct, variant: ShopifyVariant, currency: string, autoDiscount?: AutoDiscount): string {
   const productNumericId = numericId(product.id);
   const variantNumericId = numericId(variant.id);
-  const link = `${SITE_URL}/product/${product.handle}`;
+  const link = IS_B2C
+    ? `${SITE_URL}/product/${product.handle}?variant=${variantNumericId}&${B2C_FEED_MARKET_QUERY}`
+    : `${SITE_URL}/product/${product.handle}`;
   const image = variant.image?.url || product.featuredImage?.url || '';
   const title = buildVariantTitle(product.title, variant.selectedOptions);
   const description = cleanDescriptionText(stripHtml(product.descriptionHtml)) || product.title;
@@ -368,7 +379,8 @@ function buildFeedItem(product: ShopifyProduct, variant: ShopifyVariant, currenc
     <g:item_group_id>${xmlEscape(productNumericId)}</g:item_group_id>
     <title>${cdata(title)}</title>
     <description>${cdata(description)}</description>
-    <g:link>${xmlEscape(link)}</g:link>
+    <g:link>${xmlEscape(link)}</g:link>${IS_B2C ? `
+    <g:checkout_link_template>${xmlEscape(B2C_CHECKOUT_LINK_TEMPLATE)}</g:checkout_link_template>` : ''}
     <g:image_link>${xmlEscape(image)}</g:image_link>
     <g:availability>${availability}</g:availability>
     ${priceFields}

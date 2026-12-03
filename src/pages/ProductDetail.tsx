@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { useParams, useNavigate, Link } from "react-router-dom";
+import { useParams, useNavigate, Link, useSearchParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Share2, Minus, Plus, ShoppingCart, Check, Truck, Shield, Heart, X } from "lucide-react";
 import DOMPurify from "dompurify";
 
@@ -26,6 +26,7 @@ import { ReviewWidget } from "@/components/product/ReviewWidget";
 import { GeoDetail, GEO_DETAIL_HANDLES } from "@/components/product/GeoDetail";
 import { ScrollToTop } from "@/components/ui/ScrollToTop";
 import { SITE_URL, IS_B2C_SITE } from "@/lib/site";
+import { buildProductJsonLd } from "@/lib/product-jsonld";
 import { AffiliateShareRow } from "@/components/affiliate/AffiliateShareRow";
 import { cleanDescriptionHtml, cleanDescriptionText } from "@/lib/product-description";
 
@@ -131,6 +132,9 @@ function ProductDetailSkeleton() {
 
 export default function ProductDetail() {
   const { id } = useParams<{ id: string }>();
+  // 상품 피드·Google 쇼핑 링크는 ?variant=<옵션 ID>로 들어온다 → 그 옵션을 선택한 상태로 보여줘야 가격이 피드와 맞는다
+  const [searchParams] = useSearchParams();
+  const variantParam = searchParams.get('variant');
   const navigate = useNavigate();
   const { t } = useTranslation();
   const [product, setProduct] = useState<ShopifyProduct['node'] | null>(null);
@@ -216,75 +220,36 @@ export default function ProductDetail() {
       .catch(() => {});
   }, [product?.id]);
 
+  // 주소의 ?variant= 옵션을 선택 상태로 반영 (없거나 이 상품의 옵션이 아니면 기본 옵션 유지)
+  useEffect(() => {
+    if (!product || !variantParam) return;
+    const match = product.variants.edges.find(({ node }) => node.id.split('/').pop() === variantParam)?.node;
+    if (!match) return;
+    const fromVariant: Record<string, string> = {};
+    match.selectedOptions.forEach(opt => { fromVariant[opt.name] = opt.value; });
+    setSelectedOptions(fromVariant);
+  }, [product, variantParam]);
+
+  // 구조화 데이터(JSON-LD) — 옵션별 가격·재고·주소를 상품 피드와 1:1로 맞춘다 (src/lib/product-jsonld.ts)
   useEffect(() => {
     if (!product || !id) return;
-    const price = product.priceRange.minVariantPrice;
-    const availability = product.availableForSale !== false ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock';
-    const firstVariant = product.variants.edges[0]?.node;
-    const jsonLd = {
-      '@context': 'https://schema.org/',
-      '@type': 'Product',
-      name: product.title,
-      description: cleanDescriptionText(product.description || product.title),
-      image: product.images.edges.map(e => e.node.url),
-      brand: { '@type': 'Brand', name: 'BITE ME' },
-      sku: firstVariant?.id?.split('/').pop() || id,
-      mpn: id,
-      itemCondition: 'https://schema.org/NewCondition',
-      offers: {
-        '@type': 'Offer',
-        url: `${SITE_URL}/product/${id}`,
-        priceCurrency: price.currencyCode,
-        price: price.amount,
-        availability,
-        itemCondition: 'https://schema.org/NewCondition',
-        seller: {
-          '@type': 'Organization',
-          name: 'BITE ME',
-          url: SITE_URL,
-        },
-        hasMerchantReturnPolicy: {
-          '@type': 'MerchantReturnPolicy',
-          applicableCountry: 'US',
-          returnPolicyCategory: 'https://schema.org/MerchantReturnFiniteReturnWindow',
-          merchantReturnDays: 14,
-          returnMethod: 'https://schema.org/ReturnByMail',
-          returnFees: 'https://schema.org/ReturnShippingFees',
-        },
-        shippingDetails: {
-          '@type': 'OfferShippingDetails',
-          shippingRate: {
-            '@type': 'MonetaryAmount',
-            value: '0',
-            currency: 'USD',
-          },
-          shippingDestination: {
-            '@type': 'DefinedRegion',
-            addressCountry: 'US',
-          },
-          deliveryTime: {
-            '@type': 'ShippingDeliveryTime',
-            handlingTime: {
-              '@type': 'QuantitativeValue',
-              minValue: 1,
-              maxValue: 3,
-              unitCode: 'DAY',
-            },
-            transitTime: {
-              '@type': 'QuantitativeValue',
-              minValue: 7,
-              maxValue: 21,
-              unitCode: 'DAY',
-            },
-          },
-        },
-      },
-    };
     // GEO 상세페이지 상품: 업체 원본의 상품 정보(설명·색상·소재·사이즈·스펙)를 덧붙인다. 이름·이미지·가격은 기존 값 유지
+    let extra: Record<string, unknown> | undefined;
     if (geoLd) {
-      const { '@type': _t, '@context': _c, name: _n, brand: _b, image: _i, offers: _o, ...extra } = geoLd;
-      Object.assign(jsonLd, extra);
+      const { '@type': _t, '@context': _c, name: _n, brand: _b, image: _i, offers: _o, ...rest } = geoLd;
+      extra = rest;
     }
+    const jsonLd = buildProductJsonLd(
+      {
+        id: product.id,
+        title: product.title,
+        handle: id,
+        description: cleanDescriptionText(product.description || product.title),
+        images: product.images.edges.map(e => e.node.url),
+        variants: product.variants.edges.map(e => e.node),
+      },
+      { siteUrl: SITE_URL, isB2C: IS_B2C_SITE, extra },
+    );
     const script = document.createElement('script');
     script.type = 'application/ld+json';
     script.id = 'product-jsonld';
