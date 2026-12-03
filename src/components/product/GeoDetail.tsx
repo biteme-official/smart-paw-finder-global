@@ -104,6 +104,7 @@ export const GEO_DETAIL_HANDLES = new Set([
   "biteme-runrun-rattle-toy-bunny-puppy",
   "apple-cider-recipe-fluffy-nest-2colors",
   "biteme-new-year-lucky-bag-sheep-toy",
+  "biteme-sea-friends-toy-stingray-squid", // Sea Friends 옵션과 별도 상품으로도 운영
 ]);
 
 type JsonLdProduct = Record<string, unknown>;
