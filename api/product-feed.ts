@@ -142,6 +142,161 @@ function numericId(gid: string): string {
   return gid.split('/').pop() || gid;
 }
 
+// ─── Shopify 자동 할인 — 사이트 할인 표시(?type=auto-discounts) + 피드 sale_price ─────
+// 사이트 앱에는 할인 읽기 권한(read_discounts)이 없어, 할인봇 앱 자격으로 읽는다.
+// 자격(SHOPIFY_DISCOUNT_APP_CLIENT_ID/SECRET)이 없으면 할인 없이 동작한다.
+// 모든 고객 대상 · 최소 금액 없음 · % 할인 · 특정 상품/옵션 대상인 자동 할인만 고른다
+// (도매 전용 business 60% 같은 고객 한정 할인은 제외).
+
+interface AutoDiscount {
+  title: string;
+  /** 상품 배지 문구 — 할인 이름에서 숫자 앞부분 (Christmas 20% OFF → CHRISTMAS) */
+  badge: string;
+  /** 0~1 */
+  rate: number;
+  startsAt: string;
+  endsAt: string | null;
+  variantIds: string[];
+  /** 상품 전체가 대상인 경우 */
+  productIds: string[];
+  /** variantIds 옵션들의 상품 (홈 SALE 칸용) */
+  variantProductIds: string[];
+}
+
+interface DiscountNode {
+  automaticDiscount: {
+    __typename: string;
+    title?: string;
+    status?: string;
+    startsAt?: string;
+    endsAt?: string | null;
+    minimumRequirement?: { __typename: string } | null;
+    context?: { __typename: string } | null;
+    customerGets?: {
+      value: { __typename: string; percentage?: number };
+      items: {
+        __typename: string;
+        products?: { nodes: { id: string }[] };
+        productVariants?: { nodes: { id: string; product: { id: string } }[] };
+      };
+    };
+  };
+}
+
+let discountToken: string | null = null;
+let discountTokenExpiresAt = 0;
+
+async function getDiscountAppToken(): Promise<string | null> {
+  const shop = process.env.VITE_SHOPIFY_STORE_DOMAIN;
+  const clientId = process.env.SHOPIFY_DISCOUNT_APP_CLIENT_ID;
+  const clientSecret = process.env.SHOPIFY_DISCOUNT_APP_CLIENT_SECRET;
+  if (!shop || !clientId || !clientSecret) return null;
+  const now = Date.now();
+  if (discountToken && now < discountTokenExpiresAt - 5 * 60 * 1000) return discountToken;
+  const response = await fetch(`https://${shop}/admin/oauth/access_token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'client_credentials', client_id: clientId, client_secret: clientSecret }),
+  });
+  if (!response.ok) throw new Error(`Discount app token failed (${response.status})`);
+  const data = await response.json();
+  discountToken = data.access_token;
+  discountTokenExpiresAt = now + data.expires_in * 1000;
+  return discountToken;
+}
+
+const AUTO_DISCOUNTS_QUERY = `
+  query AutoDiscounts($cursor: String) {
+    automaticDiscountNodes(first: 50, after: $cursor) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        automaticDiscount {
+          __typename
+          ... on DiscountAutomaticBasic {
+            title status startsAt endsAt
+            minimumRequirement { __typename }
+            context { __typename }
+            customerGets {
+              value { __typename ... on DiscountPercentage { percentage } }
+              items {
+                __typename
+                ... on DiscountProducts {
+                  products(first: 250) { nodes { id } }
+                  productVariants(first: 250) { nodes { id product { id } } }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+`;
+
+function badgeFromTitle(title: string): string {
+  const head = title.split(/\d/)[0].replace(/[\s\-–:|]+$/, '').trim().toUpperCase();
+  return head && head.length <= 16 ? head : 'SALE';
+}
+
+function toAutoDiscount(node: DiscountNode): AutoDiscount | null {
+  const d = node.automaticDiscount;
+  const gets = d.customerGets;
+  if (d.__typename !== 'DiscountAutomaticBasic' || !gets || !d.title || !d.startsAt) return null;
+  if (d.status !== 'ACTIVE' && d.status !== 'SCHEDULED') return null;
+  if (d.context?.__typename !== 'DiscountBuyerSelectionAll' || d.minimumRequirement) return null;
+  if (gets.value.__typename !== 'DiscountPercentage' || !gets.value.percentage) return null;
+  if (gets.items.__typename !== 'DiscountProducts') return null;
+  const variants = gets.items.productVariants?.nodes ?? [];
+  return {
+    title: d.title,
+    badge: badgeFromTitle(d.title),
+    rate: gets.value.percentage,
+    startsAt: d.startsAt,
+    endsAt: d.endsAt ?? null,
+    variantIds: variants.map((v) => numericId(v.id)),
+    productIds: (gets.items.products?.nodes ?? []).map((p) => numericId(p.id)),
+    variantProductIds: [...new Set(variants.map((v) => numericId(v.product.id)))],
+  };
+}
+
+/** 진행 중이거나 예약된 자동 할인. 자격이 없으면 빈 목록 */
+async function fetchAutoDiscounts(): Promise<AutoDiscount[]> {
+  const token = await getDiscountAppToken();
+  if (!token) return [];
+  const out: AutoDiscount[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < 10; page++) {
+    const json = await adminGraphQL(token, AUTO_DISCOUNTS_QUERY, { cursor });
+    const connection = json.data?.automaticDiscountNodes;
+    for (const node of (connection?.nodes ?? []) as DiscountNode[]) {
+      const d = toAutoDiscount(node);
+      if (d) out.push(d);
+    }
+    if (!connection?.pageInfo?.hasNextPage) break;
+    cursor = connection.pageInfo.endCursor;
+  }
+  return out;
+}
+
+/** 옵션별로 가장 큰 자동 할인 (끝난 할인 제외) */
+function buildVariantDiscountMap(discounts: AutoDiscount[], products: ShopifyProduct[]): Map<string, AutoDiscount> {
+  const now = Date.now();
+  const live = discounts.filter((d) => !d.endsAt || Date.parse(d.endsAt) > now);
+  const byProduct = new Map<string, string[]>(
+    products.map((p) => [numericId(p.id), p.variants.edges.map((e) => numericId(e.node.id))]),
+  );
+  const map = new Map<string, AutoDiscount>();
+  const put = (variantId: string, d: AutoDiscount) => {
+    const cur = map.get(variantId);
+    if (!cur || d.rate > cur.rate) map.set(variantId, d);
+  };
+  for (const d of live) {
+    d.variantIds.forEach((v) => put(v, d));
+    d.productIds.forEach((p) => (byProduct.get(p) ?? []).forEach((v) => put(v, d)));
+  }
+  return map;
+}
+
 function stripHtml(html: string): string {
   return html
     .replace(/<[^>]*>/g, ' ')
@@ -184,7 +339,7 @@ function buildVariantTitle(productTitle: string, options: { name: string; value:
   return `${productTitle} - ${meaningful.map((o) => o.value).join(' / ')}`;
 }
 
-function buildFeedItem(product: ShopifyProduct, variant: ShopifyVariant, currency: string): string {
+function buildFeedItem(product: ShopifyProduct, variant: ShopifyVariant, currency: string, autoDiscount?: AutoDiscount): string {
   const productNumericId = numericId(product.id);
   const variantNumericId = numericId(variant.id);
   const link = `${SITE_URL}/product/${product.handle}`;
@@ -198,9 +353,15 @@ function buildFeedItem(product: ShopifyProduct, variant: ShopifyVariant, currenc
   const compareAtPrice = variant.compareAtPrice ? parseFloat(variant.compareAtPrice) : null;
   const onSale = compareAtPrice !== null && compareAtPrice > price;
 
+  // compare-at 세일이 없으면 자동 할인(진행 중·예약)을 sale_price + 적용 기간으로 넣는다 — 기간 밖엔 광고가 정가를 쓴다
+  const autoSaleFields = autoDiscount
+    ? `<g:price>${price.toFixed(2)} ${currency}</g:price>\n    <g:sale_price>${(price * (1 - autoDiscount.rate)).toFixed(2)} ${currency}</g:sale_price>` +
+      (autoDiscount.endsAt ? `\n    <g:sale_price_effective_date>${autoDiscount.startsAt}/${autoDiscount.endsAt}</g:sale_price_effective_date>` : '')
+    : null;
+
   const priceFields = onSale
     ? `<g:price>${compareAtPrice!.toFixed(2)} ${currency}</g:price>\n    <g:sale_price>${price.toFixed(2)} ${currency}</g:sale_price>`
-    : `<g:price>${price.toFixed(2)} ${currency}</g:price>`;
+    : autoSaleFields ?? `<g:price>${price.toFixed(2)} ${currency}</g:price>`;
 
   return `  <item>
     <g:id>${xmlEscape(variantNumericId)}</g:id>
@@ -218,13 +379,14 @@ function buildFeedItem(product: ShopifyProduct, variant: ShopifyVariant, currenc
   </item>`;
 }
 
-function buildFeedXml(products: ShopifyProduct[], currency: string): string {
+function buildFeedXml(products: ShopifyProduct[], currency: string, discounts: AutoDiscount[] = []): string {
+  const variantDiscounts = buildVariantDiscountMap(discounts, products);
   const items = products
     .flatMap((product) =>
       product.variants.edges
         .map((edge) => edge.node)
         .filter((variant) => !!variant.price)
-        .map((variant) => buildFeedItem(product, variant, currency))
+        .map((variant) => buildFeedItem(product, variant, currency, variantDiscounts.get(numericId(variant.id))))
     )
     .join('\n');
 
@@ -325,10 +487,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
   }
 
+  if (req.query.type === 'auto-discounts') {
+    try {
+      if (!process.env.SHOPIFY_DISCOUNT_APP_CLIENT_ID) {
+        return res.status(503).json({ error: 'Discount app not configured' });
+      }
+      const discounts = await fetchAutoDiscounts();
+      res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600');
+      return res.status(200).json({ discounts });
+    } catch (error) {
+      console.error('[Auto Discounts] Error:', error);
+      return res.status(500).json({ error: 'Failed to load auto discounts' });
+    }
+  }
+
   try {
     const token = await getAccessToken();
-    const [currency, products] = await Promise.all([fetchShopCurrency(token), fetchAllProducts(token)]);
-    const xml = buildFeedXml(products, currency);
+    const [currency, products, discounts] = await Promise.all([
+      fetchShopCurrency(token),
+      fetchAllProducts(token),
+      // 할인을 못 읽어도 피드는 정가로 나가야 한다
+      fetchAutoDiscounts().catch((error) => {
+        console.error('[Product Feed] Auto discounts skipped:', error);
+        return [] as AutoDiscount[];
+      }),
+    ]);
+    const xml = buildFeedXml(products, currency, discounts);
 
     res.setHeader('Content-Type', 'application/xml; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
