@@ -99,6 +99,11 @@ export const GEO_DETAIL_HANDLES = new Set([
   "biteme-takoyaki-dream-ball-toy-2pcs",
   "toothpaste-gel-plush-toy-1",
   "worm-tug-toy-1",
+  // 4차 (12/3): 드래프트·보관에서 판매 전환 3개 + 신규 등록 1개
+  "biteme-aqua-bear-life-vest-2colors",
+  "biteme-runrun-rattle-toy-bunny-puppy",
+  "apple-cider-recipe-fluffy-nest-2colors",
+  "biteme-new-year-lucky-bag-sheep-toy",
 ]);
 
 type JsonLdProduct = Record<string, unknown>;
