@@ -45,7 +45,9 @@ export default function middleware(request: Request): Response | undefined {
   if (process.env.VERCEL_ENV !== 'production') return;
 
   const url = new URL(request.url);
-  if (BYPASS_PATHS.has(url.pathname)) return;
+  // 화면 파일(/assets/)·데이터 요청(/api/)은 넘기지 않는다 — 페이지 이동만 판정한다.
+  // Google 쇼핑 유입 고객의 이후 요청이 쿠키 없이도 미국몰에서 끊기지 않게 하기 위함.
+  if (BYPASS_PATHS.has(url.pathname) || url.pathname.startsWith('/api/') || url.pathname.startsWith('/assets/')) return;
 
   const country = request.headers.get('x-vercel-ip-country');
   if (country === 'US') return;
