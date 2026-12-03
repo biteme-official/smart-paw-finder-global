@@ -6,8 +6,6 @@ import { CheckCircle, Home } from "lucide-react";
 import { useCartStore } from "@/stores/cartStore";
 import { useTranslation } from "@/hooks/useTranslation";
 import { Confetti } from "@/components/checkout/Confetti";
-import { trackPurchase } from "@/lib/ga4-ecommerce";
-import { IS_B2C_SITE } from "@/lib/site";
 
 export default function CheckoutReturn() {
   const navigate = useNavigate();
@@ -15,17 +13,10 @@ export default function CheckoutReturn() {
   const clearCart = useCartStore(state => state.clearCart);
 
   useEffect(() => {
-    // sessionStorage에서 먼저 제거(새로고침 시 중복 발사 방지), 그 다음 이벤트 발사
-    const raw = sessionStorage.getItem('bm_pending_purchase');
+    // 여기서는 GA4 purchase를 보내지 않는다: B2B·B2C 모두 Shopify 맞춤 픽셀이 결제 완료 시
+    // 실제 주문 ID·금액으로 보낸다 (docs/shopify-custom-pixel-ga4.js). 여기서도 보내면 구매가 두 번 잡힌다.
+    // 예전 버전이 남긴 임시 구매 데이터는 지운다.
     sessionStorage.removeItem('bm_pending_purchase');
-    // B2C 사이트는 여기서 purchase를 보내지 않는다: Shopify 맞춤 픽셀이 결제 완료 시
-    // 실제 주문번호·금액으로 보내므로, 여기서도 보내면 구매가 두 번 잡힌다.
-    if (raw && !IS_B2C_SITE) {
-      try {
-        const { txnId, items, currency, value, shipping } = JSON.parse(raw);
-        trackPurchase(txnId, items, currency, value, shipping);
-      } catch {}
-    }
     clearCart();
     localStorage.removeItem('affiliate_discount');
   }, [clearCart]);
