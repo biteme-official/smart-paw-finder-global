@@ -14,6 +14,7 @@ import { TopSellersGrid } from "@/components/home/bestsellers/TopSellersGrid";
 import { ProductGrid } from "@/components/shop/ProductGrid";
 import { useScrollRestoration } from "@/hooks/useScrollRestoration";
 import { ScrollToTop } from "@/components/ui/ScrollToTop";
+import { IS_B2C_SITE } from "@/lib/site";
 
 const Index = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -56,7 +57,7 @@ const Index = () => {
         <div className="flex flex-col gap-9 md:gap-0">
           <HeroBanner />
           <CategoryIcons onSelect={handleCollectionSelect} />
-          <SaleProducts />
+          {IS_B2C_SITE && <SaleProducts />}
           <PopularProducts />
           <JustOpened />
           <PromoBanner />
