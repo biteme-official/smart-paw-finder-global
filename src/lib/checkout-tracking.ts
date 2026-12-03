@@ -24,7 +24,13 @@ const TAG_TIMEOUT_MS = 3000;
 function readCookie(name: string): string {
   const prefix = `${name}=`;
   const found = document.cookie.split('; ').find((c) => c.startsWith(prefix));
-  return found ? decodeURIComponent(found.slice(prefix.length)) : '';
+  if (!found) return '';
+  // 깨진 쿠키 값이면 decodeURIComponent가 오류를 내 결제가 막히므로 빈 값으로 넘긴다
+  try {
+    return decodeURIComponent(found.slice(prefix.length));
+  } catch {
+    return '';
+  }
 }
 
 // 결제 직전의 고객 태그 (실패하면 null → 로그인 때 받아 둔 B2B 여부로 대신 판단)
