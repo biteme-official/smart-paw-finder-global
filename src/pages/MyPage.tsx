@@ -22,6 +22,32 @@ import { useFavoritesStore, GUEST_FAVORITES_KEY } from '@/stores/favoritesStore'
 import {
   PetProfileForm, PET_PROFILE_UPDATED_EVENT, PetProfileUpdate, consumePetHighlight,
 } from '@/components/account/PetProfile';
+import { SubscribeNudge } from '@/components/subscribe/SubscribeNudge';
+import {
+  getSubscribeSettings, requestCouponSubscription, resolveOffer, wasSubscribeRequested,
+} from '@/lib/subscribe-offer';
+import type { SignupOffer } from '@/lib/klaviyo';
+import type { EmailPopupConfig } from '@/lib/shopify';
+
+// B2C 마이페이지 구독 유도 창 — "Not now"를 누르면 메타객체 nudge_hide_days(기본 7일) 동안 다시 띄우지 않는다
+const MYPAGE_NUDGE_KEY = 'bm_subscribe_nudge_mypage_v1';
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function isMyPageNudgeHidden(): boolean {
+  try {
+    return Number(localStorage.getItem(MYPAGE_NUDGE_KEY) || 0) > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+function hideMyPageNudge(days: number) {
+  try {
+    localStorage.setItem(MYPAGE_NUDGE_KEY, String(Date.now() + days * DAY_MS));
+  } catch {
+    // 저장이 막힌 브라우저 — 다음 방문에 다시 뜰 수 있음
+  }
+}
 
 function MenuLink({ icon: Icon, label, badge, badgeClassName = 'bg-primary/10 text-primary', onClick }: {
   icon: typeof ShoppingBag; label: string; badge?: string | number; badgeClassName?: string; onClick?: () => void;
@@ -42,9 +68,10 @@ function MenuLink({ icon: Icon, label, badge, badgeClassName = 'bg-primary/10 te
   );
 }
 
-function MarketingConsent({ state, onChange, highlight, containerRef, children }: {
+function MarketingConsent({ state, onChange, onTurnedOn, highlight, containerRef, children }: {
   state: EmailMarketingState | null;
   onChange: (next: EmailMarketingState) => void;
+  onTurnedOn?: () => void;
   highlight?: boolean;
   containerRef?: Ref<HTMLDivElement>;
   children?: ReactNode;
@@ -57,6 +84,7 @@ function MarketingConsent({ state, onChange, highlight, containerRef, children }
     try {
       const next = await updateEmailMarketingConsent(checked);
       onChange(next);
+      if (checked) onTurnedOn?.();
       toast.success(
         checked ? 'Subscribed to marketing emails.' : 'Unsubscribed from marketing emails.',
         { position: 'top-center' },
@@ -247,6 +275,33 @@ export default function MyPage() {
     return () => window.removeEventListener(PET_PROFILE_UPDATED_EVENT, handleUpdate);
   }, []);
 
+  // B2C: 수신 미동의 고객에게 구독 유도 창 (주문 0건=WELCOME10, 주문 있음=NEXT10, 세일 기간=5%).
+  // 가입 직후(동의 카드 강조·24시간 이내)·B2B·이 브라우저에서 이미 신청·7일 숨김이면 띄우지 않는다
+  const [nudge, setNudge] = useState<{ settings: EmailPopupConfig; offer: SignupOffer } | null>(null);
+  const hasOrders = (customerData?.orders?.length ?? 0) > 0;
+  useEffect(() => {
+    if (!IS_B2C_SITE || loading || !customerData?.emailAddress || isB2B || highlightConsent) return;
+    const state = customerData.emailMarketingState;
+    if (state === 'SUBSCRIBED' || state === 'PENDING') return;
+    const created = new Date(customerData.creationDate).getTime();
+    if (Number.isFinite(created) && Date.now() - created < DAY_MS) return;
+    if (wasSubscribeRequested() || isMyPageNudgeHidden()) return;
+    let cancelled = false;
+    getSubscribeSettings().then((settings) => {
+      if (!cancelled && settings.mypageNudge) setNudge({ settings, offer: resolveOffer(settings, hasOrders) });
+    });
+    return () => { cancelled = true; };
+  }, [loading, customerData?.emailAddress, customerData?.emailMarketingState, customerData?.creationDate, hasOrders, isB2B, highlightConsent]);
+
+  // B2C: 동의 스위치를 켜면 쿠폰 리스트에도 신청 → 확인 메일 → 쿠폰 메일 (실패해도 스위치는 유지)
+  const handleConsentTurnedOn = () => {
+    const email = customerData?.emailAddress;
+    if (!IS_B2C_SITE || !email || isB2B) return;
+    getSubscribeSettings()
+      .then((settings) => requestCouponSubscription(email, resolveOffer(settings, hasOrders), 'mypage', settings.klaviyoListId))
+      .catch((err) => console.error(err));
+  };
+
   const handleLogout = () => {
     useAuthStore.getState().logout();
     customerLogout();
@@ -365,6 +420,7 @@ export default function MyPage() {
 
             <MarketingConsent
               state={customerData?.emailMarketingState ?? null}
+              onTurnedOn={handleConsentTurnedOn}
               onChange={(next) =>
                 setCustomerData((prev) => (prev ? { ...prev, emailMarketingState: next } : prev))
               }
@@ -392,6 +448,16 @@ export default function MyPage() {
           </>
         )}
       </main>
+      {nudge && customerData?.emailAddress && (
+        <SubscribeNudge
+          settings={nudge.settings}
+          offer={nudge.offer}
+          source="mypage"
+          accountEmail={customerData.emailAddress}
+          onDismiss={() => { hideMyPageNudge(nudge.settings.nudgeHideDays); setNudge(null); }}
+          onDone={() => setNudge(null)}
+        />
+      )}
     </div>
   );
 }

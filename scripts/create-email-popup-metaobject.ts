@@ -5,6 +5,8 @@
  * 사용법:
  *   npx tsx scripts/create-email-popup-metaobject.ts          # 미리보기 (아무것도 만들지 않음)
  *   npx tsx scripts/create-email-popup-metaobject.ts --apply  # 실제 생성
+ *   ... --update-copy --apply   # 기본 항목 문구를 아래 기본 문구(메일함 확인 안내)로 교체 — 새 팝업 배포 뒤에 실행
+ *   ... --holiday --apply       # 세일 기간(12/4~12/20) 5% 항목 추가 (offer=xmas5, 기간 지정, 노출)
  *
  * 이미 정의·항목이 있으면 건너뛴다(덮어쓰지 않음). 기본 항목은 '미노출' + 쿠폰 코드 비움 상태라
  * 만들어도 사이트에는 아무것도 뜨지 않는다.
@@ -40,6 +42,7 @@ const FIELDS: FieldDef[] = [
   { key: 'start_at', name: '시작 일시', description: '비우면 바로', type: 'date_time' },
   { key: 'end_at', name: '종료 일시', description: '비우면 계속', type: 'date_time' },
   { key: 'coupon_code', name: '쿠폰 코드', description: 'Shopify 할인 코드와 철자가 같아야 함. 비우면 팝업이 뜨지 않음', type: 'single_line_text_field' },
+  { key: 'offer', name: '제안 종류', description: 'Klaviyo 쿠폰 메일 구분값. welcome10=첫 주문 10%, xmas5=세일가 5% 추가. 비우면 welcome10', type: 'single_line_text_field', validations: [{ name: 'choices', value: JSON.stringify(['welcome10', 'xmas5']) }] },
   { key: 'discount_label', name: '할인 표시', description: '예: 10%. 문구의 {pct} 자리에 들어감', type: 'single_line_text_field' },
   { key: 'delay_seconds', name: '진입 후 몇 초 뒤 노출', description: '기본 5', type: 'number_integer' },
   { key: 'hide_days', name: '탭 닫으면 며칠 숨김', description: '기본 7', type: 'number_integer' },
@@ -54,6 +57,15 @@ const FIELDS: FieldDef[] = [
   { key: 'success_title', name: '2단계 제목', description: '{pct} 사용 가능. 줄바꿈 가능', type: 'multi_line_text_field' },
   { key: 'success_message', name: '2단계 설명', description: '', type: 'multi_line_text_field' },
   { key: 'code_note', name: '코드 아래 안내', description: '예: Valid on your first order only.', type: 'single_line_text_field' },
+  { key: 'show_popup', name: '사이트 팝업', description: '비우면 노출. “미노출”이면 팝업만 끄고 아래 유도 창은 그대로', type: 'single_line_text_field', validations: [{ name: 'choices', value: JSON.stringify(['노출', '미노출']) }] },
+  { key: 'klaviyo_list_id', name: 'Klaviyo 쿠폰 리스트 ID', description: '쿠폰 전용 리스트(더블 옵트인). 비우면 Vercel 환경변수 값', type: 'single_line_text_field' },
+  { key: 'mypage_nudge', name: '마이페이지 구독 유도 창', description: '수신 미동의 로그인 고객에게. 비우면 노출', type: 'single_line_text_field', validations: [{ name: 'choices', value: JSON.stringify(['노출', '미노출']) }] },
+  { key: 'checkout_nudge', name: '결제 직전 구독 유도 창', description: '주문 요약 화면, 비로그인 포함·방문당 1회. 비우면 노출', type: 'single_line_text_field', validations: [{ name: 'choices', value: JSON.stringify(['노출', '미노출']) }] },
+  { key: 'nudge_hide_days', name: '유도 창 Not now 숨김 일수', description: '마이페이지 창. 기본 7', type: 'number_integer' },
+  { key: 'nudge_title_first', name: '유도 창 제목 (첫 주문)', description: '{pct} = 할인 표시. 주문 0건·비로그인·세일 항목. 기본: Get {pct} off your first order', type: 'single_line_text_field' },
+  { key: 'nudge_title_next', name: '유도 창 제목 (다음 주문)', description: '주문 있는 고객. 기본: Get {pct} off your next order', type: 'single_line_text_field' },
+  { key: 'nudge_subtitle', name: '유도 창 설명', description: '{pct} 사용 가능', type: 'multi_line_text_field' },
+  { key: 'nudge_button', name: '유도 창 버튼', description: '{pct} 사용 가능. 기본: SUBSCRIBE & GET {pct} OFF', type: 'single_line_text_field' },
   { key: 'excluded_paths', name: '안 뜨는 페이지', description: '주소 앞부분. 비우면 기본 목록(/cart, /checkout, /mypage, /affiliate, /a/, /auth, /manage, /admin, /discount)', type: 'list.single_line_text_field' },
 ];
 
@@ -69,8 +81,8 @@ const ENTRY_FIELDS: { key: string; value: string }[] = [
   { key: 'image_button', value: 'SHOP NOW' },
   { key: 'form_title', value: 'Sign up & get {pct} off\nyour first order' },
   { key: 'subtitle', value: 'Join our list for exclusive deals and new arrivals for your pup.' },
-  { key: 'success_title', value: "You're in!\nHere is your code!" },
-  { key: 'success_message', value: 'Tap the code to copy it. It will be applied at checkout.' },
+  { key: 'success_title', value: 'Almost there!\nCheck your inbox' },
+  { key: 'success_message', value: 'Confirm your email and we will send your {pct} off code right away.' },
   { key: 'code_note', value: 'Valid on your first order only.' },
 ];
 
@@ -143,6 +155,67 @@ async function updateCopy(token: string, entryId: string) {
   );
   if (res.metaobjectUpdate.userErrors.length) throw new Error(`문구 변경 실패: ${JSON.stringify(res.metaobjectUpdate.userErrors)}`);
   console.log('문구 변경 완료');
+}
+
+// --holiday: 세일 기간 5% 항목 — 기간 안에는 시작 일시가 더 늦은 이 항목이 기본 항목보다 우선 노출된다
+const HOLIDAY = process.argv.includes('--holiday');
+const HOLIDAY_HANDLE = 'b2c-holiday-sale';
+const HOLIDAY_FIELDS: { key: string; value: string }[] = [
+  { key: 'title', value: 'B2C 홀리데이 세일 5% 팝업' },
+  { key: 'active', value: '노출' },
+  { key: 'offer', value: 'xmas5' },
+  // 한국 시간 기준 12/4 11:00 ~ 12/20 23:59 (자동 할인 시작 시각과 맞춤)
+  { key: 'start_at', value: '2026-12-04T02:00:00Z' },
+  { key: 'end_at', value: '2026-12-20T14:59:59Z' },
+  { key: 'discount_label', value: '5%' },
+  { key: 'delay_seconds', value: '5' },
+  { key: 'hide_days', value: '7' },
+  { key: 'image_badge', value: 'HOLIDAY SALE' },
+  { key: 'image_headline', value: 'Extra savings\non holiday deals' },
+  { key: 'image_button', value: 'SHOP THE SALE' },
+  { key: 'form_title', value: 'Get an extra {pct} off\nholiday sale prices' },
+  { key: 'subtitle', value: 'Subscribe and confirm your email. Your code works on top of sale prices.' },
+  { key: 'success_title', value: 'Almost there!\nCheck your inbox' },
+  { key: 'success_message', value: 'Confirm your email and we will send your extra {pct} off code right away.' },
+  { key: 'nudge_title_first', value: 'Get an extra {pct} off holiday sale prices' },
+  { key: 'nudge_button', value: 'SUBSCRIBE & GET EXTRA {pct} OFF' },
+];
+
+async function createHoliday(token: string, baseEntryId: string | null) {
+  const found = await gql<{ metaobjectByHandle: { id: string } | null }>(
+    token,
+    `query($handle: MetaobjectHandleInput!) { metaobjectByHandle(handle: $handle) { id } }`,
+    { handle: { type: TYPE, handle: HOLIDAY_HANDLE } },
+  );
+  if (found.metaobjectByHandle) {
+    console.log(`세일 항목 이미 있음 (${found.metaobjectByHandle.id}) — 어드민에서 수정`);
+    return;
+  }
+  // 기본 항목의 이미지·대표 상품을 그대로 쓴다 (어드민에서 바꿀 수 있음)
+  const fields = [...HOLIDAY_FIELDS];
+  if (baseEntryId) {
+    const base = await gql<{ metaobject: { fields: { key: string; value: string | null }[] } | null }>(
+      token,
+      `query($id: ID!) { metaobject(id: $id) { fields { key value } } }`,
+      { id: baseEntryId },
+    );
+    for (const f of base.metaobject?.fields || []) {
+      if (['image_pc', 'image_mobile', 'featured_product'].includes(f.key) && f.value) fields.push({ key: f.key, value: f.value });
+    }
+  }
+  console.log(`세일 항목 생성 예정: handle=${HOLIDAY_HANDLE}`);
+  for (const f of fields) console.log(`  - ${f.key}: ${f.value.replace(/\n/g, ' / ')}`);
+  if (!APPLY) return;
+  const created = await gql<{ metaobjectCreate: { metaobject: { id: string } | null; userErrors: { field: string[]; message: string }[] } }>(
+    token,
+    `mutation($metaobject: MetaobjectCreateInput!) {
+      metaobjectCreate(metaobject: $metaobject) { metaobject { id } userErrors { field message } }
+    }`,
+    { metaobject: { type: TYPE, handle: HOLIDAY_HANDLE, fields } },
+  );
+  const r = created.metaobjectCreate;
+  if (r.userErrors.length) throw new Error(`세일 항목 생성 실패: ${JSON.stringify(r.userErrors)}`);
+  console.log(`세일 항목 생성 완료: ${r.metaobject?.id}`);
 }
 
 async function main() {
@@ -235,6 +308,7 @@ async function main() {
     console.log(`항목 이미 있음 (${entry.metaobjectByHandle.id})`);
     if (PRODUCT_HANDLE) await setFeaturedProduct(token, entry.metaobjectByHandle.id);
     if (UPDATE_COPY) await updateCopy(token, entry.metaobjectByHandle.id);
+    if (HOLIDAY) await createHoliday(token, entry.metaobjectByHandle.id);
     return;
   }
   console.log(`항목 생성 예정: handle=${ENTRY_HANDLE} (미노출, 쿠폰 코드 비움)`);

@@ -11,11 +11,33 @@ import { toast } from 'sonner';
 import { decorateWithGaLinker, appendUtmToUrl } from '@/lib/browser-utils';
 import { IS_B2C_SITE } from '@/lib/site';
 import { useCartDiscountPreview } from '@/hooks/useCartDiscountPreview';
+import { SubscribeNudge } from '@/components/subscribe/SubscribeNudge';
+import { getSubscribeSettings, resolveOffer, wasSubscribeRequested } from '@/lib/subscribe-offer';
+import type { SignupOffer } from '@/lib/klaviyo';
+import type { EmailPopupConfig } from '@/lib/shopify';
 
 const B2B_MIN_ORDER = 300;
 const SHIPPING_THRESHOLD = 75;
 const SHIPPING_OVER = 0;
 const SHIPPING_UNDER = 30;
+// B2C 체크아웃 직전 구독 유도 창 — 방문(탭 세션)당 1회
+const CHECKOUT_NUDGE_SESSION_KEY = 'bm_subscribe_nudge_checkout_v1';
+
+function takeCheckoutNudgeSlot(): boolean {
+  try {
+    if (sessionStorage.getItem(CHECKOUT_NUDGE_SESSION_KEY)) return false;
+    sessionStorage.setItem(CHECKOUT_NUDGE_SESSION_KEY, '1');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+interface NudgeCustomer {
+  email: string | null;
+  subscribed: boolean;
+  hasOrders: boolean;
+}
 
 export default function Checkout() {
   const navigate = useNavigate();
@@ -32,12 +54,20 @@ export default function Checkout() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [customerCountry, setCustomerCountry] = useState<string | null>(null);
   const [countryLoading, setCountryLoading] = useState(true);
+  // B2C 구독 유도 창: 로그인 고객 정보(비로그인은 null)
+  const [nudgeCustomer, setNudgeCustomer] = useState<NudgeCustomer | null>(null);
+  const [nudge, setNudge] = useState<{ settings: EmailPopupConfig; offer: SignupOffer } | null>(null);
 
   useEffect(() => {
     if (isLoggedIn && isCustomerLoggedIn()) {
       fetchCustomerAccount()
         .then((data) => {
           setCustomerCountry(data?.defaultAddress?.country || null);
+          setNudgeCustomer({
+            email: data?.emailAddress || null,
+            subscribed: data?.emailMarketingState === 'SUBSCRIBED' || data?.emailMarketingState === 'PENDING',
+            hasOrders: (data?.orders?.length ?? 0) > 0,
+          });
         })
         .catch(() => setCustomerCountry(null))
         .finally(() => setCountryLoading(false));
@@ -45,6 +75,18 @@ export default function Checkout() {
       setCountryLoading(false);
     }
   }, [isLoggedIn]);
+
+  // B2C: 체크아웃 직전 구독 유도 (비로그인 포함). 이미 동의한 로그인 고객·B2B·이 브라우저에서 신청함·이번 방문에 이미 띄움이면 생략
+  useEffect(() => {
+    if (!IS_B2C_SITE || countryLoading || isB2B || allItems.length === 0) return;
+    if (nudgeCustomer?.subscribed || wasSubscribeRequested()) return;
+    let cancelled = false;
+    getSubscribeSettings().then((settings) => {
+      if (cancelled || !settings.checkoutNudge || !takeCheckoutNudgeSlot()) return;
+      setNudge({ settings, offer: resolveOffer(settings, !!nudgeCustomer?.hasOrders) });
+    });
+    return () => { cancelled = true; };
+  }, [countryLoading, isB2B, nudgeCustomer, allItems.length]);
 
   useEffect(() => {
     if (allItems.length === 0) navigate('/');
@@ -272,6 +314,16 @@ export default function Checkout() {
           </Button>
         </div>
       </div>
+      {nudge && (
+        <SubscribeNudge
+          settings={nudge.settings}
+          offer={nudge.offer}
+          source="checkout"
+          accountEmail={nudgeCustomer?.email}
+          onDismiss={() => setNudge(null)}
+          onDone={() => setNudge(null)}
+        />
+      )}
     </div>
   );
 }
