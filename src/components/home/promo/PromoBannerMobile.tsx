@@ -1,20 +1,21 @@
 import { useEffect, useState, useCallback, useRef } from "react";
-import { Link } from "react-router-dom";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { PROMO_DEFS, isExternalHref } from "./promoData";
+import type { PromoDef } from "./promoData";
+import { PromoLink } from "./PromoLink";
 
 const ROTATE_MS = 4000;
 
-export function PromoBannerMobile() {
+export function PromoBannerMobile({ promos }: { promos: PromoDef[] }) {
   const [index, setIndex] = useState(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const startTimer = useCallback(() => {
     if (timerRef.current) clearInterval(timerRef.current);
+    if (promos.length < 2) return;
     timerRef.current = setInterval(() => {
-      setIndex((prev) => (prev + 1) % PROMO_DEFS.length);
+      setIndex((prev) => (prev + 1) % promos.length);
     }, ROTATE_MS);
-  }, []);
+  }, [promos.length]);
 
   useEffect(() => {
     startTimer();
@@ -22,9 +23,11 @@ export function PromoBannerMobile() {
   }, [startTimer]);
 
   const goTo = (i: number) => {
-    setIndex(((i % PROMO_DEFS.length) + PROMO_DEFS.length) % PROMO_DEFS.length);
+    setIndex(((i % promos.length) + promos.length) % promos.length);
     startTimer();
   };
+
+  if (promos.length === 0) return null;
 
   return (
     <section className="md:hidden px-4">
@@ -35,20 +38,14 @@ export function PromoBannerMobile() {
           className="flex transition-transform duration-500 ease-in-out"
           style={{ transform: `translateX(-${index * 100}%)` }}
         >
-          {PROMO_DEFS.map((promo) =>
-            isExternalHref(promo.href) ? (
-              <a key={promo.title} href={promo.href} target="_blank" rel="noopener noreferrer" className="block w-full flex-shrink-0">
-                <img src={promo.mobileImage} alt={promo.title} className="w-full h-auto" />
-              </a>
-            ) : (
-              <Link key={promo.title} to={promo.href} className="block w-full flex-shrink-0">
-                <img src={promo.mobileImage} alt={promo.title} className="w-full h-auto" />
-              </Link>
-            )
-          )}
+          {promos.map((promo) => (
+            <PromoLink key={promo.title} href={promo.href} className="block w-full flex-shrink-0">
+              <img src={promo.mobileImage} alt={promo.title} className="w-full h-auto" />
+            </PromoLink>
+          ))}
         </div>
 
-        {PROMO_DEFS.length > 1 && (
+        {promos.length > 1 && (
           <>
             <button
               onClick={() => goTo(index - 1)}

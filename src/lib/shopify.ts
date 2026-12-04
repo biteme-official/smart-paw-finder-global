@@ -796,6 +796,97 @@ export async function fetchAnnouncements(first: number = 10): Promise<Announceme
     .map(({ active, ...item }) => item);
 }
 
+// Promo Banner (Metaobjects) — 홈 프로모션 배너. 위치(placement)·사이트(site)·기간을 Shopify 어드민에서 정한다.
+//   placement: '세일 아래'(SALE 칸 바로 아래 1장) / '하단 캐러셀'(기존 프로모션 캐러셀)
+//   site: '공통' / 'B2C' / 'B2B'
+export type PromoPlacement = '세일 아래' | '하단 캐러셀';
+
+export interface PromoBannerItem {
+  id: string;
+  title: string;
+  placement: string;
+  linkUrl: string | null;
+  pcImage: string;
+  mobileImage: string;
+}
+
+const GET_PROMO_BANNERS_QUERY = `
+  query GetPromoBanners($first: Int!) {
+    metaobjects(type: "promo_banner", first: $first) {
+      edges {
+        node {
+          id
+          fields {
+            key
+            value
+            reference {
+              ... on MediaImage {
+                image {
+                  url
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+`;
+
+// 홈의 두 칸이 같은 목록을 쓰므로 한 번만 불러온다
+let promoBannersPromise: Promise<PromoBannerItem[]> | null = null;
+
+export function fetchPromoBanners(): Promise<PromoBannerItem[]> {
+  if (!promoBannersPromise) {
+    promoBannersPromise = loadPromoBanners().catch((error) => {
+      promoBannersPromise = null;
+      throw error;
+    });
+  }
+  return promoBannersPromise;
+}
+
+async function loadPromoBanners(): Promise<PromoBannerItem[]> {
+  const data = await adminApiRequest(GET_PROMO_BANNERS_QUERY, { first: 50 });
+  if (!data) return [];
+
+  const thisSite = IS_B2C_SITE ? 'B2C' : 'B2B';
+  const now = Date.now();
+
+  return (data.data?.metaobjects?.edges || [])
+    .map((edge: { node: { id: string; fields: { key: string; value: string | null; reference?: { image?: { url: string } } | null }[] } }) => {
+      const fields: Record<string, string> = {};
+      const images: Record<string, string> = {};
+      for (const field of edge.node.fields) {
+        if (field.reference?.image?.url) images[field.key] = field.reference.image.url;
+        else if (field.value) fields[field.key] = field.value;
+      }
+      return {
+        id: edge.node.id,
+        title: fields.title || '',
+        placement: fields.placement || '',
+        site: fields.site || '공통',
+        active: fields.active,
+        sortOrder: fields.sort_order ? Number(fields.sort_order) : Infinity,
+        startAt: fields.start_at || null,
+        endAt: fields.end_at || null,
+        linkUrl: fields.link_url?.trim() || null,
+        pcImage: images.img || '',
+        mobileImage: images.mobile || '',
+      };
+    })
+    // 노출 + PC·모바일 이미지 둘 다 + 이 사이트 대상 + 기간 안 (메인 배너와 같은 규칙)
+    .filter((item) => item.active === '노출' && item.pcImage && item.mobileImage)
+    .filter((item) => item.site === '공통' || item.site === thisSite)
+    .filter((item) => {
+      if (item.startAt && new Date(item.startAt).getTime() > now) return false;
+      if (item.endAt && new Date(item.endAt).getTime() < now) return false;
+      return true;
+    })
+    .sort((a, b) => (a.sortOrder - b.sortOrder) || 0)
+    .map(({ id, title, placement, linkUrl, pcImage, mobileImage }) => ({ id, title, placement, linkUrl, pcImage, mobileImage }));
+}
+
 // Email Popup (Metaobject) — B2C 구독 쿠폰 팝업 운영 설정. 이메일 등록 → Klaviyo 확인 메일 → 확인한 고객에게만 쿠폰 메일.
 // 코드는 화면에 보여주지 않는다. 문구·이미지·제안 종류(offer)·노출 기간은 전부 Shopify 어드민 메타객체(email_popup)에서 바꾼다.
 // active='노출' + 기간 안인 항목 중 시작 일시가 가장 늦은 것을 쓴다(세일 기간 항목이 상시 항목보다 우선).
