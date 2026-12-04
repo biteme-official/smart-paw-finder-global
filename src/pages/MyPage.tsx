@@ -24,9 +24,9 @@ import {
 } from '@/components/account/PetProfile';
 import { SubscribeNudge } from '@/components/subscribe/SubscribeNudge';
 import {
-  getSubscribeSettings, requestCouponSubscription, resolveOffer, wasSubscribeRequested,
+  getSubscribeSettings, resolveOffer, wasSubscribeRequested,
 } from '@/lib/subscribe-offer';
-import type { SignupOffer } from '@/lib/klaviyo';
+import { klaviyoSetSignupOffer, type SignupOffer } from '@/lib/klaviyo';
 import type { EmailPopupConfig } from '@/lib/shopify';
 
 // B2C 마이페이지 구독 유도 창 — "Not now"를 누르면 메타객체 nudge_hide_days(기본 7일) 동안 다시 띄우지 않는다
@@ -293,12 +293,12 @@ export default function MyPage() {
     return () => { cancelled = true; };
   }, [loading, customerData?.emailAddress, customerData?.emailMarketingState, customerData?.creationDate, hasOrders, isB2B, highlightConsent]);
 
-  // B2C: 동의 스위치를 켜면 쿠폰 리스트에도 신청 → 확인 메일 → 쿠폰 메일 (실패해도 스위치는 유지)
+  // B2C: 동의 스위치를 켜면 Shopify→Klaviyo 동기화로 쿠폰 리스트 가입 → 쿠폰 메일. 여기선 쿠폰 종류 속성만 남긴다 (실패해도 스위치는 유지)
   const handleConsentTurnedOn = () => {
     const email = customerData?.emailAddress;
     if (!IS_B2C_SITE || !email || isB2B) return;
     getSubscribeSettings()
-      .then((settings) => requestCouponSubscription(email, resolveOffer(settings, hasOrders), 'mypage', settings.klaviyoListId))
+      .then((settings) => klaviyoSetSignupOffer(email, resolveOffer(settings, hasOrders), 'mypage'))
       .catch((err) => console.error(err));
   };
 

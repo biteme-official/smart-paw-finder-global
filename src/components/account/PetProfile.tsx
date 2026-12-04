@@ -13,7 +13,8 @@ import {
 } from '@/lib/customer-account';
 import { useAuthStore } from '@/stores/authStore';
 import { IS_B2C_SITE } from '@/lib/site';
-import { getSubscribeSettings, requestCouponSubscription, resolveOffer } from '@/lib/subscribe-offer';
+import { getSubscribeSettings, resolveOffer } from '@/lib/subscribe-offer';
+import { klaviyoSetSignupOffer } from '@/lib/klaviyo';
 
 // Set by AuthCallback when a new customer is not subscribed or has no pet info yet.
 const PET_PROMPT_SESSION_KEY = 'pet_profile_prompt';
@@ -306,12 +307,12 @@ export function PetProfilePrompt() {
     try {
       const update: PetProfileUpdate = { petType: data.petType, petBirthday: data.petBirthday };
       if (consentChanged) update.emailMarketingState = await updateEmailMarketingConsent(subscribed);
-      // B2C: 가입 직후 동의하면 쿠폰 리스트에도 신청 → 확인 메일 → 첫 주문 쿠폰 메일 (실패해도 저장은 유지)
+      // B2C: 가입 직후 동의 → Shopify→Klaviyo 동기화로 쿠폰 리스트 가입 → 첫 주문 쿠폰 메일. 여기선 쿠폰 종류 속성만 남긴다 (실패해도 저장은 유지)
       const { user, isB2B } = useAuthStore.getState();
       if (IS_B2C_SITE && consentChanged && subscribed && user?.email && !isB2B) {
         const email = user.email;
         getSubscribeSettings()
-          .then((settings) => requestCouponSubscription(email, resolveOffer(settings, false), 'signup', settings.klaviyoListId))
+          .then((settings) => klaviyoSetSignupOffer(email, resolveOffer(settings, false), 'signup'))
           .catch((err) => console.error(err));
       }
       if (petChanged && !cleared) {
