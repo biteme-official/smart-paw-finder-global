@@ -5,6 +5,7 @@ import { useProductReviewSummary } from "@/hooks/useProductReview";
 import { useFavoriteAction } from "@/hooks/useFavoriteAction";
 import { useAuthStore } from "@/stores/authStore";
 import { useAutoDiscounts } from "@/lib/autoDiscount";
+import { IS_B2C_SITE } from "@/lib/site";
 
 export interface ProductCardBadge {
   label: string;
@@ -17,6 +18,16 @@ interface ProductCardProps {
   onAddToCart: (e: React.MouseEvent) => void;
   onClick: () => void;
   isSoldOut?: boolean;
+}
+
+function ChristmasTreeIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+      <path d="M12 1.5l1.1 2.2 2.4.3-1.8 1.6.5 2.4L12 6.8 9.8 8l.5-2.4L8.5 4l2.4-.3z" fill="#FFD43B" />
+      <path d="M12 6.5l4.5 5.5h-2.2l4.2 5H5.5l4.2-5H7.5z" fill="#2FA84F" stroke="#fff" strokeWidth="0.8" strokeLinejoin="round" />
+      <rect x="10.5" y="17" width="3" height="4" rx="0.5" fill="#8B5A2B" />
+    </svg>
+  );
 }
 
 function StarRow({ avgRating, count }: { avgRating: number; count: number }) {
@@ -56,6 +67,8 @@ export function ProductCard({ product, badge, onAddToCart, onClick, isSoldOut = 
   const eventDiscount = autoDiscounts.find(minVariant?.id, product.node.id);
   const saleAmt = (originalAmt * (1 - rate)).toFixed(2);
   const discountPercent = Math.round(rate * 100);
+  // 미국 B2C몰의 크리스마스 행사(배지 CHRISTMAS) 상품만 크리스마스 색 배지로 표시 (B2B 사이트는 기존 디자인)
+  const isChristmas = IS_B2C_SITE && (eventDiscount?.badge.toUpperCase().startsWith("CHRISTMAS") ?? false);
 
   return (
     <div
@@ -86,15 +99,24 @@ export function ProductCard({ product, badge, onAddToCart, onClick, isSoldOut = 
               </span>
             )}
             {showDiscount && (
-              <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-[#B2EE2B] text-[#111111] leading-tight">
+              <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full leading-tight ${isChristmas ? "bg-[#16752E] text-white" : "bg-[#B2EE2B] text-[#111111]"}`}>
                 -{discountPercent}%
               </span>
             )}
           </div>
         )}
 
+        {/* 크리스마스 행사 배지: 레드 원형 + 트리 아이콘 + CHRISTMAS / SALE */}
+        {showDiscount && isChristmas && (
+          <span className="absolute bottom-2 right-2 z-10 flex h-10 w-10 flex-col items-center justify-center rounded-full bg-[#C90000] text-center font-extrabold leading-[1.05] text-white text-[6px] tracking-tight md:h-[46px] md:w-[46px] md:text-[7px]">
+            <ChristmasTreeIcon className="mb-px h-2.5 w-2.5 md:h-3 md:w-3" />
+            <span>CHRISTMAS</span>
+            <span>SALE</span>
+          </span>
+        )}
+
         {/* 행사 배지: 이미지 오른쪽 아래 원형 */}
-        {showDiscount && eventDiscount && (
+        {showDiscount && eventDiscount && !isChristmas && (
           <span className={`absolute bottom-2 right-2 z-10 flex flex-col h-12 w-12 items-center justify-center rounded-full bg-[#111111] text-center font-extrabold leading-[1.1] text-[#B2EE2B] md:h-14 md:w-14 ${eventDiscount.badge.split(' ').some((w) => w.length > 6) ? "text-[7px] md:text-[8px]" : "text-[9px] md:text-[10px]"}`}>
             {eventDiscount.badge.split(' ').map((w) => <span key={w}>{w}</span>)}
           </span>
