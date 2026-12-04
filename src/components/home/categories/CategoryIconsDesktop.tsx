@@ -16,8 +16,9 @@ interface CategoryIconsDesktopProps {
 // to span the same left/right edges as Popular Products below, without the gap
 // itself stretching.
 export function CategoryIconsDesktop({ onSelect, selectedHandle, showTitle = true, compact = false }: CategoryIconsDesktopProps) {
-  // 시즌 아이콘은 홈(Our Categories)에만 — 카테고리 페이지 상단 compact 내비는 기본 아이콘 유지
-  const { loading, season } = useCategorySeason(!compact);
+  // 시즌 아이콘: 홈(Our Categories)과 카테고리 페이지 상단 compact 내비가 같은 설정을 따른다
+  // (어느 사이트에 보일지는 어드민 category_season 의 사이트 칸 — 공통/B2C/B2B)
+  const { loading, season } = useCategorySeason(true);
   return (
     <section className="hidden md:block mt-8 px-4">
       {showTitle && <h2 className="text-xl font-bold text-foreground text-center mb-8">Our Categories</h2>}
@@ -33,7 +34,7 @@ export function CategoryIconsDesktop({ onSelect, selectedHandle, showTitle = tru
             >
               {season && seasonIcon ? (
                 <span
-                  className="flex items-center justify-center w-full aspect-square rounded-[22%] transition-transform group-hover:scale-105"
+                  className={`flex items-center justify-center ${compact ? `h-14 w-14 border-2 ${isActive ? activeBorderClass : "border-transparent"}` : "w-full aspect-square"} rounded-[22%] transition-transform group-hover:scale-105`}
                   style={{ backgroundColor: season.bgColors[i % season.bgColors.length] }}
                 >
                   <img src={seasonIcon} alt="" className="w-[72%] h-[72%] object-contain" />
