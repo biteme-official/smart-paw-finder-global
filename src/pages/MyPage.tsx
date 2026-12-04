@@ -68,11 +68,19 @@ function MenuLink({ icon: Icon, label, badge, badgeClassName = 'bg-primary/10 te
   );
 }
 
-function MarketingConsent({ state, onChange, onTurnedOn, highlight, containerRef, children }: {
+// B2C 동의 스위치 옆 문구 — 켜면 받는 쿠폰을 보여준다 (미동의 고객만)
+const CONSENT_OFFER_COPY: Record<SignupOffer, string> = {
+  xmas5: 'Turn on for an extra 5% off holiday sale prices',
+  welcome10: 'Turn on to get 10% off your first order',
+  next10: 'Turn on to get 10% off your next order',
+};
+
+function MarketingConsent({ state, onChange, onTurnedOn, highlight, offerCopy, containerRef, children }: {
   state: EmailMarketingState | null;
   onChange: (next: EmailMarketingState) => void;
   onTurnedOn?: () => void;
   highlight?: boolean;
+  offerCopy?: string;
   containerRef?: Ref<HTMLDivElement>;
   children?: ReactNode;
 }) {
@@ -115,7 +123,7 @@ function MarketingConsent({ state, onChange, onTurnedOn, highlight, containerRef
           <div className="min-w-0">
             <p className="text-sm">Marketing Emails</p>
             <p className="text-xs text-muted-foreground">
-              Receive news, new arrivals and special offers.
+              {!subscribed && offerCopy ? offerCopy : 'Receive news, new arrivals and special offers.'}
             </p>
           </div>
         </div>
@@ -293,6 +301,17 @@ export default function MyPage() {
     return () => { cancelled = true; };
   }, [loading, customerData?.emailAddress, customerData?.emailMarketingState, customerData?.creationDate, hasOrders, isB2B, highlightConsent]);
 
+  // B2C: 동의 스위치 옆에 보여줄 쿠폰 (세일 기간=5%, 주문 0건=첫 주문 10%, 주문 있음=다음 주문 10%)
+  const [consentOffer, setConsentOffer] = useState<SignupOffer | null>(null);
+  useEffect(() => {
+    if (!IS_B2C_SITE || loading || !customerData?.emailAddress || isB2B) return;
+    let cancelled = false;
+    getSubscribeSettings().then((settings) => {
+      if (!cancelled) setConsentOffer(resolveOffer(settings, hasOrders));
+    });
+    return () => { cancelled = true; };
+  }, [loading, customerData?.emailAddress, hasOrders, isB2B]);
+
   // B2C: 동의 스위치를 켜면 Shopify→Klaviyo 동기화로 쿠폰 리스트 가입 → 쿠폰 메일. 여기선 쿠폰 종류 속성만 남긴다 (실패해도 스위치는 유지)
   const handleConsentTurnedOn = () => {
     const email = customerData?.emailAddress;
@@ -425,6 +444,7 @@ export default function MyPage() {
                 setCustomerData((prev) => (prev ? { ...prev, emailMarketingState: next } : prev))
               }
               highlight={highlightConsent}
+              offerCopy={consentOffer && !isB2B ? CONSENT_OFFER_COPY[consentOffer] : undefined}
               containerRef={consentRef}
             >
               {customerData && (
