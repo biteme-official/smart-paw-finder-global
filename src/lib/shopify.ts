@@ -887,6 +887,109 @@ async function loadPromoBanners(): Promise<PromoBannerItem[]> {
     .map(({ id, title, placement, linkUrl, pcImage, mobileImage }) => ({ id, title, placement, linkUrl, pcImage, mobileImage }));
 }
 
+// Category Season (Metaobject) — 홈 Our Categories 시즌 아이콘. 기간·배경색·카테고리별 이미지를 Shopify 어드민에서 바꾼다.
+//   site: '공통' / 'B2C' / 'B2B' (비우면 공통)
+//   노출 + 기간 안 + 이 사이트 대상인 항목 중 시작 일시가 가장 늦은 1개를 쓴다. 없으면 기본 아이콘.
+//   아이콘 칸(icon_*)을 비우면 그 카테고리만 기본 아이콘.
+export interface CategorySeasonConfig {
+  /** 카테고리 handle → 이미지 URL */
+  icons: Record<string, string>;
+  /** 칸마다 순서대로 번갈아 칠하는 배경색 */
+  bgColors: string[];
+}
+
+// 메타객체 필드 키 → 카테고리 handle (categoryData.ts의 handle과 일치)
+const CATEGORY_SEASON_ICON_KEYS: Record<string, string> = {
+  icon_all: 'all',
+  icon_toy: 'toy',
+  icon_food: 'food',
+  icon_clothes: 'clothes',
+  icon_walk: 'walk',
+  icon_supplies: 'supplies',
+  icon_cat: 'cat',
+  icon_pet_parents: 'for-pet-parents',
+};
+
+const CATEGORY_SEASON_DEFAULT_COLORS = ['#B1D8BF', '#F1D5A0'];
+
+const GET_CATEGORY_SEASONS_QUERY = `
+  query GetCategorySeasons($first: Int!) {
+    metaobjects(type: "category_season", first: $first) {
+      edges {
+        node {
+          fields {
+            key
+            value
+            reference {
+              ... on MediaImage {
+                image {
+                  url
+                }
+              }
+              ... on GenericFile {
+                url
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+`;
+
+// 데스크톱·모바일 두 컴포넌트가 같은 값을 쓰므로 한 번만 불러온다
+let categorySeasonPromise: Promise<CategorySeasonConfig | null> | null = null;
+
+export function fetchCategorySeason(): Promise<CategorySeasonConfig | null> {
+  if (!categorySeasonPromise) {
+    categorySeasonPromise = loadCategorySeason().catch((error) => {
+      categorySeasonPromise = null;
+      throw error;
+    });
+  }
+  return categorySeasonPromise;
+}
+
+async function loadCategorySeason(): Promise<CategorySeasonConfig | null> {
+  const data = await adminApiRequest(GET_CATEGORY_SEASONS_QUERY, { first: 20 });
+  if (!data) return null;
+
+  const thisSite = IS_B2C_SITE ? 'B2C' : 'B2B';
+  const now = Date.now();
+
+  const seasons = (data.data?.metaobjects?.edges || [])
+    .map((edge: { node: { fields: { key: string; value: string | null; reference?: { image?: { url: string }; url?: string } | null }[] } }) => {
+      const fields: Record<string, string> = {};
+      const icons: Record<string, string> = {};
+      for (const field of edge.node.fields) {
+        const fileUrl = field.reference?.image?.url || field.reference?.url;
+        const handle = CATEGORY_SEASON_ICON_KEYS[field.key];
+        if (handle && fileUrl) icons[handle] = fileUrl;
+        else if (field.value) fields[field.key] = field.value;
+      }
+      const bgColors = [fields.bg_color_1, fields.bg_color_2].filter(Boolean);
+      return {
+        active: fields.active,
+        site: fields.site || '공통',
+        startAt: fields.start_at || null,
+        endAt: fields.end_at || null,
+        icons,
+        bgColors: bgColors.length ? bgColors : CATEGORY_SEASON_DEFAULT_COLORS,
+      };
+    })
+    .filter((s) => s.active === '노출' && Object.keys(s.icons).length > 0)
+    .filter((s) => s.site === '공통' || s.site === thisSite)
+    .filter((s) => {
+      if (s.startAt && new Date(s.startAt).getTime() > now) return false;
+      if (s.endAt && new Date(s.endAt).getTime() < now) return false;
+      return true;
+    })
+    .sort((a, b) => (b.startAt ? new Date(b.startAt).getTime() : 0) - (a.startAt ? new Date(a.startAt).getTime() : 0));
+
+  const picked = seasons[0];
+  return picked ? { icons: picked.icons, bgColors: picked.bgColors } : null;
+}
+
 // Email Popup (Metaobject) — B2C 구독 쿠폰 팝업 운영 설정. 이메일 등록 → Klaviyo 확인 메일 → 확인한 고객에게만 쿠폰 메일.
 // 코드는 화면에 보여주지 않는다. 문구·이미지·제안 종류(offer)·노출 기간은 전부 Shopify 어드민 메타객체(email_popup)에서 바꾼다.
 // active='노출' + 기간 안인 항목 중 시작 일시가 가장 늦은 것을 쓴다(세일 기간 항목이 상시 항목보다 우선).
