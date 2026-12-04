@@ -8,6 +8,7 @@ import { JustOpened } from "@/components/home/JustOpened";
 import { InstagramReels } from "@/components/home/InstagramReels";
 import { CategoryIcons } from "@/components/home/categories/CategoryIcons";
 import { PromoBanner } from "@/components/home/promo/PromoBanner";
+import { HolidayBanner } from "@/components/home/promo/HolidayBanner";
 import { WhatYouMightLike } from "@/components/home/curated/WhatYouMightLike";
 import { HowItWorks } from "@/components/home/how-it-works/HowItWorks";
 import { TopSellersGrid } from "@/components/home/bestsellers/TopSellersGrid";
@@ -58,6 +59,7 @@ const Index = () => {
           <HeroBanner />
           <CategoryIcons onSelect={handleCollectionSelect} />
           {IS_B2C_SITE && <SaleProducts />}
+          {IS_B2C_SITE && <HolidayBanner />}
           <PopularProducts />
           <JustOpened />
           <PromoBanner />
