@@ -45,7 +45,7 @@ export interface AutoDiscountLookup {
   rate: (variantId?: string, productId?: string) => number;
   /** 화면 표시 할인율: 도매 고객은 도매 할인과 겹친 합산 (정가 × (1−도매) × (1−자동)) */
   displayRate: (isB2B: boolean, b2bRate: number, variantId?: string, productId?: string) => number;
-  /** 할인 중인 상품 ID(숫자), 할인율 큰 순 */
+  /** 할인 중인 상품 ID(숫자), 번들 먼저 · 할인율 큰 순 */
   saleProductIds: string[];
   /** 할인 상품이 가장 많은 행사의 배지 (홈 SALE 칸 제목) */
   mainBadge: string | null;
@@ -72,7 +72,11 @@ function buildLookup(discounts: AutoDiscount[], now: number): AutoDiscountLookup
   for (const d of live) {
     [...d.productIds, ...d.variantProductIds].forEach((id) => productRate.set(id, Math.max(productRate.get(id) ?? 0, d.rate)));
   }
-  const saleProductIds = [...productRate.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id);
+  // 번들(할인 이름에 Bundle) 상품을 맨 앞에, 그 안에서는 할인율 큰 순
+  const bundleIds = new Set(live.filter((d) => /bundle/i.test(d.title)).flatMap((d) => [...d.productIds, ...d.variantProductIds]));
+  const saleProductIds = [...productRate.entries()]
+    .sort((a, b) => Number(bundleIds.has(b[0])) - Number(bundleIds.has(a[0])) || b[1] - a[1])
+    .map(([id]) => id);
 
   const badgeCount = new Map<string, number>();
   for (const d of live) {
