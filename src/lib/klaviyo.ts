@@ -165,10 +165,10 @@ export function klaviyoIdentify(email: string) {
   push(['identify', { email: value }]);
 }
 
-// 쿠폰 구독 요청 — 쿠폰 전용 Klaviyo 리스트(더블 옵트인)에 등록한다. Klaviyo가 확인 메일을 보내고,
+// 쿠폰 구독 요청(비로그인) — 쿠폰 전용 Klaviyo 리스트(더블 옵트인)에 등록한다. Klaviyo가 확인 메일을 보내고,
 // 고객이 확인(Confirm)하면 리스트 가입 → 쿠폰 메일 흐름이 signup_offer 값으로 어떤 쿠폰을 보낼지 고른다.
-// - 사이트에서 Shopify 수신 동의를 바로 '구독됨'으로 바꾸지 않는다(확인 없이 쿠폰을 받는 길이 생김).
-// - 쿠폰 리스트는 Shopify 구독자 동기화 리스트와 달라야 한다(결제 화면 수신 동의 체크만으로 쿠폰이 나가지 않게).
+// - 로그인 고객은 이 함수 대신 Shopify 수신 동의를 켜고 klaviyoSetSignupOffer로 속성만 남긴다.
+//   (12/4 변경: Shopify→Klaviyo 동기화 리스트 = 쿠폰 리스트. 리스트에 직접 신청하면 확인 메일이 2번 간다)
 // - 이미 구독 확인된 고객은 Klaviyo가 확인 메일을 다시 보내지 않는다.
 const COUPON_LIST_ID: string = import.meta.env.VITE_KLAVIYO_COUPON_LIST_ID || '';
 const KLAVIYO_REVISION = '2025-01-15';
@@ -205,5 +205,27 @@ export async function klaviyoSubscribe(email: string, offer: SignupOffer, source
   });
   // 성공은 202(본문 없음)
   if (!res.ok) throw new Error(`Klaviyo subscribe failed (${res.status})`);
+  klaviyoIdentify(value);
+}
+
+// 로그인 고객 — 리스트 신청 없이 프로필 속성(signup_offer·signup_source)만 남긴다.
+// Shopify 수신 동의 → Klaviyo 동기화로 쿠폰 리스트에 들어가면 쿠폰 메일 흐름이 이 값으로 쿠폰을 고른다.
+export async function klaviyoSetSignupOffer(email: string, offer: SignupOffer, source: SignupSource): Promise<void> {
+  const value = email.trim().toLowerCase();
+  if (!PUBLIC_KEY || !value) return;
+  const res = await fetch(`https://a.klaviyo.com/client/profiles?company_id=${encodeURIComponent(PUBLIC_KEY)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/vnd.api+json', revision: KLAVIYO_REVISION },
+    body: JSON.stringify({
+      data: {
+        type: 'profile',
+        attributes: {
+          email: value,
+          properties: { signup_offer: offer, signup_source: source, signup_site: SITE },
+        },
+      },
+    }),
+  });
+  if (!res.ok) throw new Error(`Klaviyo profile update failed (${res.status})`);
   klaviyoIdentify(value);
 }

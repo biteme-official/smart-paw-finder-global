@@ -8,7 +8,9 @@
 // - next10: 주문이 있는 로그인 고객
 
 import { fetchEmailPopupConfig, EMAIL_POPUP_DEFAULTS, type EmailPopupConfig } from '@/lib/shopify';
-import { klaviyoSubscribe, type SignupOffer, type SignupSource } from '@/lib/klaviyo';
+import { klaviyoSetSignupOffer, klaviyoSubscribe, type SignupOffer, type SignupSource } from '@/lib/klaviyo';
+import { updateEmailMarketingConsent } from '@/lib/customer-account';
+import { useAuthStore } from '@/stores/authStore';
 
 const REQUESTED_KEY = 'bm_coupon_subscribe_v1';
 
@@ -57,13 +59,26 @@ export function nudgeCopy(settings: EmailPopupConfig, offer: SignupOffer) {
   };
 }
 
+// 로그인한 계정 이메일과 같은 주소인지 — 같으면 Shopify 수신 동의를 직접 켤 수 있다
+function isLoggedInEmail(email: string): boolean {
+  const { isLoggedIn, user } = useAuthStore.getState();
+  return !!(isLoggedIn && user?.email && user.email.trim().toLowerCase() === email.trim().toLowerCase());
+}
+
+// 로그인 고객: 속성(signup_offer) 남기고 Shopify 수신 동의 켜기 → Shopify→Klaviyo 동기화로 쿠폰 리스트 가입 → 쿠폰 메일.
+// 비로그인(또는 다른 이메일 입력): Klaviyo 쿠폰 리스트 직접 신청(확인 메일).
 export async function requestCouponSubscription(
   email: string,
   offer: SignupOffer,
   source: SignupSource,
   listId: string,
 ): Promise<void> {
-  await klaviyoSubscribe(email, offer, source, listId);
+  if (isLoggedInEmail(email)) {
+    await klaviyoSetSignupOffer(email, offer, source);
+    await updateEmailMarketingConsent(true);
+  } else {
+    await klaviyoSubscribe(email, offer, source, listId);
+  }
   markSubscribeRequested();
   if (typeof window !== 'undefined' && window.gtag) {
     window.gtag('event', 'coupon_subscribe_request', { offer, source });
