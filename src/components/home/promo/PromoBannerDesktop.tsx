@@ -1,20 +1,21 @@
 import { useEffect, useState, useCallback, useRef } from "react";
-import { Link } from "react-router-dom";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { PROMO_DEFS, isExternalHref } from "./promoData";
+import type { PromoDef } from "./promoData";
+import { PromoLink } from "./PromoLink";
 
 const ROTATE_MS = 4000;
 
-export function PromoBannerDesktop() {
+export function PromoBannerDesktop({ promos }: { promos: PromoDef[] }) {
   const [index, setIndex] = useState(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const startTimer = useCallback(() => {
     if (timerRef.current) clearInterval(timerRef.current);
+    if (promos.length < 2) return;
     timerRef.current = setInterval(() => {
-      setIndex((prev) => (prev + 1) % PROMO_DEFS.length);
+      setIndex((prev) => (prev + 1) % promos.length);
     }, ROTATE_MS);
-  }, []);
+  }, [promos.length]);
 
   useEffect(() => {
     startTimer();
@@ -22,9 +23,11 @@ export function PromoBannerDesktop() {
   }, [startTimer]);
 
   const goTo = (i: number) => {
-    setIndex(((i % PROMO_DEFS.length) + PROMO_DEFS.length) % PROMO_DEFS.length);
+    setIndex(((i % promos.length) + promos.length) % promos.length);
     startTimer();
   };
+
+  if (promos.length === 0) return null;
 
   return (
     <section className="hidden md:block mt-24">
@@ -34,17 +37,11 @@ export function PromoBannerDesktop() {
           className="flex h-full transition-transform duration-500 ease-in-out"
           style={{ transform: `translateX(-${index * 100}%)` }}
         >
-          {PROMO_DEFS.map((promo) =>
-            isExternalHref(promo.href) ? (
-              <a key={promo.title} href={promo.href} target="_blank" rel="noopener noreferrer" className="block h-full w-full flex-shrink-0">
-                <img src={promo.pcImage} alt={promo.title} className="h-full w-full object-cover" />
-              </a>
-            ) : (
-              <Link key={promo.title} to={promo.href} className="block h-full w-full flex-shrink-0">
-                <img src={promo.pcImage} alt={promo.title} className="h-full w-full object-cover" />
-              </Link>
-            )
-          )}
+          {promos.map((promo) => (
+            <PromoLink key={promo.title} href={promo.href} className="block h-full w-full flex-shrink-0">
+              <img src={promo.pcImage} alt={promo.title} className="h-full w-full object-cover" />
+            </PromoLink>
+          ))}
         </div>
 
         <button
