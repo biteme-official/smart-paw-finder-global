@@ -9,6 +9,7 @@ import {
 } from "@/lib/shopify";
 import { useAuthStore } from "@/stores/authStore";
 import { requestCouponSubscription } from "@/lib/subscribe-offer";
+import { klaviyoPopupSubmitted } from "@/lib/klaviyo";
 import biteMeLogo from "@/assets/bite-me-logo.png";
 
 // B2C 구독 쿠폰 팝업 (zeoy 설계안 11/4 아비브식 → 12/3 구독 확인 후 쿠폰 메일). App에서 IS_B2C_SITE일 때만 렌더링한다.
@@ -188,6 +189,12 @@ export function EmailPopup() {
       await requestCouponSubscription(value, config.offer, "popup", config.klaviyoListId);
       write({ revealed: true });
       track("popup_submit", { offer: config.offer });
+      // 제출 인원 집계용 이벤트 (더블 옵트인 확인 전에도 남음) — 기다리지 않고, 실패해도 무시
+      klaviyoPopupSubmitted(value, {
+        popupId: `site-popup-${config.offer}`,
+        offer: config.title.split("{pct}").join(config.discountLabel).replace(/\s*\n\s*/g, " "),
+        offerCode: config.offer,
+      });
       setStep("sent");
     } catch {
       setError("Something went wrong. Please try again.");

@@ -9,6 +9,7 @@
 // - 두 사이트(B2B biteme.one / B2C biteme-us.com)가 같은 Klaviyo 계정을 쓰므로 모든 이벤트에 site 값을 넣는다.
 
 import { IS_B2C_SITE, SITE_URL } from '@/lib/site';
+import { isTestEmail } from '@/config/test-emails';
 
 type KlaviyoCommand = [string, ...unknown[]];
 
@@ -206,6 +207,48 @@ export async function klaviyoSubscribe(email: string, offer: SignupOffer, source
   // 성공은 202(본문 없음)
   if (!res.ok) throw new Error(`Klaviyo subscribe failed (${res.status})`);
   klaviyoIdentify(value);
+}
+
+export interface PopupSubmittedInfo {
+  popupId: string;
+  offer: string; // 팝업 제목 문구 ({pct} 채운 값)
+  offerCode: SignupOffer;
+}
+
+// 팝업 제출 기록 — 더블 옵트인 확인 전 사람도 셀 수 있도록 Klaviyo에 "Popup Submitted" 이벤트를 남긴다.
+// 구독 성공 직후 한 번 호출한다. 기다리지 않고, 실패해도 팝업·구독에 영향이 없도록 콘솔 경고만 남긴다.
+// 이벤트만 보내고 구독 정보(subscriptions)는 넣지 않으므로 수신 동의가 생기지 않는다.
+export function klaviyoPopupSubmitted(email: string, info: PopupSubmittedInfo): void {
+  const value = email.trim().toLowerCase();
+  if (!PUBLIC_KEY || !value) return;
+  fetch(`https://a.klaviyo.com/client/events?company_id=${encodeURIComponent(PUBLIC_KEY)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/vnd.api+json', revision: KLAVIYO_REVISION },
+    keepalive: true,
+    body: JSON.stringify({
+      data: {
+        type: 'event',
+        attributes: {
+          properties: {
+            popup_id: info.popupId,
+            page_url: typeof window !== 'undefined' ? window.location.href : '',
+            offer: info.offer,
+            offer_code: info.offerCode,
+            is_test: isTestEmail(value),
+            site: SITE,
+          },
+          metric: { data: { type: 'metric', attributes: { name: 'Popup Submitted' } } },
+          profile: { data: { type: 'profile', attributes: { email: value } } },
+        },
+      },
+    }),
+  })
+    .then((res) => {
+      if (!res.ok) console.warn(`[Klaviyo] Popup Submitted failed (${res.status})`);
+    })
+    .catch((error: unknown) => {
+      console.warn('[Klaviyo] Popup Submitted failed', error);
+    });
 }
 
 // 로그인 고객 — 리스트 신청 없이 프로필 속성(signup_offer·signup_source)만 남긴다.
