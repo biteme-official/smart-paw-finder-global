@@ -413,6 +413,203 @@ ${items}
 </rss>`;
 }
 
+// ─── Google Merchant Center 전용 피드 (B2C 미국몰, /product-feed-gmc.xml) ─────────────
+// Merchant Center 계정 상품 한도(옵션 1개 = 상품 1개로 셈)를 넘지 않도록 골라 담은 피드.
+// 기존 /product-feed.xml(Meta 카탈로그 등)은 그대로 두고 따로 만든다. 항목 형식은 같다(buildFeedItem 공용).
+// 고르는 순서:
+//   1) 미국몰 상품 페이지가 실제로 열리고(사이트와 같은 Storefront API로 조회됨) 재고 있는 옵션이 있는 상품만
+//   2) 최근 GMC_SALES_WINDOW_DAYS일 스토어 전체 판매량 많은 상품 순 → 판매 없는 상품은 신상품 순
+//   3) 'representative' — 상품마다 대표 옵션 1개(그 상품에서 가장 많이 팔린 재고 있는 옵션, 판매 없으면 첫 번째 재고 옵션)
+//      'all'            — 상품의 재고 있는 옵션 전부 (항목 수가 한도를 넘기 전까지 상품 단위로 담음)
+// 한도가 늘면 아래 두 값만 바꾼다.
+const GMC_FEED_LIMIT = 100;
+const GMC_FEED_VARIANT_MODE: 'representative' | 'all' = 'representative';
+const GMC_SALES_WINDOW_DAYS = 90;
+/** read_all_orders 권한이 없으면 Shopify가 최근 60일 주문만 보여준다 — 그때는 60일 기준으로 낮춘다 */
+const GMC_SALES_FALLBACK_DAYS = 60;
+
+interface StorefrontVariantCheck {
+  id: string;
+  availableForSale: boolean;
+}
+
+const GMC_PRODUCT_CREATED_QUERY = `
+  query GmcProductCreated($cursor: String) {
+    products(first: 250, after: $cursor, query: "status:active") {
+      pageInfo { hasNextPage endCursor }
+      nodes { id createdAt }
+    }
+  }
+`;
+
+const GMC_ORDERS_QUERY = `
+  query GmcOrders($cursor: String, $query: String!) {
+    orders(first: 100, after: $cursor, query: $query) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        test
+        cancelledAt
+        lineItems(first: 50) {
+          nodes {
+            currentQuantity
+            variant { id }
+            product { id }
+          }
+        }
+      }
+    }
+  }
+`;
+
+const GMC_STOREFRONT_PRODUCTS_QUERY = `
+  query GmcStorefrontProducts($ids: [ID!]!) {
+    nodes(ids: $ids) {
+      ... on Product {
+        id
+        variants(first: 100) { nodes { id availableForSale } }
+      }
+    }
+  }
+`;
+
+async function fetchProductCreatedAt(token: string): Promise<Map<string, number>> {
+  const map = new Map<string, number>();
+  let cursor: string | null = null;
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const json = await adminGraphQL(token, GMC_PRODUCT_CREATED_QUERY, { cursor });
+    const conn = json.data?.products;
+    for (const node of (conn?.nodes ?? []) as { id: string; createdAt: string }[]) {
+      map.set(node.id, Date.parse(node.createdAt) || 0);
+    }
+    if (!conn?.pageInfo?.hasNextPage) break;
+    cursor = conn.pageInfo.endCursor;
+  }
+  return map;
+}
+
+/** 60일보다 오래된 주문이 하나라도 보이면 전체 주문 조회 권한이 있는 것 */
+async function resolveSalesWindowDays(token: string): Promise<number> {
+  if (GMC_SALES_WINDOW_DAYS <= GMC_SALES_FALLBACK_DAYS) return GMC_SALES_WINDOW_DAYS;
+  const before = new Date(Date.now() - (GMC_SALES_FALLBACK_DAYS + 1) * 86400000).toISOString();
+  const json = await adminGraphQL(token, `query GmcOrderProbe($q: String!) { orders(first: 1, query: $q) { nodes { id } } }`, {
+    q: `created_at:<='${before}'`,
+  });
+  return (json.data?.orders?.nodes ?? []).length > 0 ? GMC_SALES_WINDOW_DAYS : GMC_SALES_FALLBACK_DAYS;
+}
+
+/** 기간 내 판매 수량 — 상품별·옵션별 (취소·테스트 주문 제외, 환불·삭제된 수량 제외) */
+async function fetchSalesCounts(token: string, days: number) {
+  const byProduct = new Map<string, number>();
+  const byVariant = new Map<string, number>();
+  const since = new Date(Date.now() - days * 86400000).toISOString();
+  let cursor: string | null = null;
+  for (let page = 0; page < 200; page += 1) {
+    const json = await adminGraphQL(token, GMC_ORDERS_QUERY, { cursor, query: `created_at:>='${since}'` });
+    const conn = json.data?.orders;
+    for (const order of conn?.nodes ?? []) {
+      if (order.test || order.cancelledAt) continue;
+      for (const li of order.lineItems?.nodes ?? []) {
+        const qty = Number(li.currentQuantity) || 0;
+        if (qty <= 0) continue;
+        if (li.product?.id) byProduct.set(li.product.id, (byProduct.get(li.product.id) ?? 0) + qty);
+        if (li.variant?.id) byVariant.set(li.variant.id, (byVariant.get(li.variant.id) ?? 0) + qty);
+      }
+    }
+    if (!conn?.pageInfo?.hasNextPage) break;
+    cursor = conn.pageInfo.endCursor;
+  }
+  return { byProduct, byVariant };
+}
+
+/**
+ * 사이트 상품 페이지와 같은 Storefront API로 조회 — 결과에 없는 상품은 미국몰에서 페이지가 열리지 않는다.
+ * 반환: 상품 ID → 재고 있는(구매 가능한) 옵션 ID 집합
+ * 토큰은 api/shopify.ts(사이트 프록시)와 같은 값. 없으면(로컬) server/shopify-proxy.ts처럼 앱 토큰을 쓴다.
+ */
+async function fetchStorefrontAvailability(productIds: string[], appToken: string): Promise<Map<string, Set<string>>> {
+  const shop = process.env.VITE_SHOPIFY_STORE_DOMAIN;
+  const storefrontToken = process.env.SHOPIFY_STOREFRONT_PRIVATE_TOKEN || appToken;
+  const result = new Map<string, Set<string>>();
+  for (let i = 0; i < productIds.length; i += 100) {
+    const res = await fetch(`https://${shop}/api/2025-07/graphql.json`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Shopify-Storefront-Private-Token': storefrontToken },
+      body: JSON.stringify({ query: GMC_STOREFRONT_PRODUCTS_QUERY, variables: { ids: productIds.slice(i, i + 100) } }),
+    });
+    if (!res.ok) throw new Error(`Storefront API error (${res.status}): ${(await res.text()).slice(0, 300)}`);
+    const json = await res.json();
+    if (json.errors?.length) throw new Error(`Storefront API GraphQL errors: ${JSON.stringify(json.errors)}`);
+    for (const node of (json.data?.nodes ?? []) as ({ id: string; variants: { nodes: StorefrontVariantCheck[] } } | null)[]) {
+      if (!node?.id) continue;
+      result.set(node.id, new Set(node.variants.nodes.filter((v) => v.availableForSale).map((v) => v.id)));
+    }
+  }
+  return result;
+}
+
+interface GmcSelection {
+  product: ShopifyProduct;
+  variants: ShopifyVariant[];
+}
+
+function selectGmcItems(
+  products: ShopifyProduct[],
+  storefront: Map<string, Set<string>>,
+  sales: { byProduct: Map<string, number>; byVariant: Map<string, number> },
+  createdAt: Map<string, number>,
+): GmcSelection[] {
+  const candidates = products
+    .map((product) => {
+      const sellable = storefront.get(product.id);
+      const variants = product.variants.edges
+        .map((e) => e.node)
+        .filter((v) => !!v.price && v.availableForSale && !!sellable?.has(v.id));
+      return { product, variants };
+    })
+    .filter((c) => c.variants.length > 0)
+    .sort(
+      (a, b) =>
+        (sales.byProduct.get(b.product.id) ?? 0) - (sales.byProduct.get(a.product.id) ?? 0) ||
+        (createdAt.get(b.product.id) ?? 0) - (createdAt.get(a.product.id) ?? 0),
+    );
+
+  const selected: GmcSelection[] = [];
+  let itemCount = 0;
+  for (const c of candidates) {
+    let variants = c.variants;
+    if (GMC_FEED_VARIANT_MODE === 'representative') {
+      // 판매량 같으면 원래 옵션 순서(먼저 나온 옵션) 유지 — sort는 안정 정렬
+      variants = [[...c.variants].sort((a, b) => (sales.byVariant.get(b.id) ?? 0) - (sales.byVariant.get(a.id) ?? 0))[0]];
+    }
+    if (itemCount + variants.length > GMC_FEED_LIMIT) {
+      if (itemCount >= GMC_FEED_LIMIT) break;
+      continue; // 'all' 모드: 옵션이 많아 안 들어가는 상품은 건너뛰고 더 작은 상품으로 채운다
+    }
+    selected.push({ product: c.product, variants });
+    itemCount += variants.length;
+  }
+  return selected;
+}
+
+function buildGmcFeedXml(selection: GmcSelection[], products: ShopifyProduct[], currency: string, discounts: AutoDiscount[]): string {
+  const variantDiscounts = buildVariantDiscountMap(discounts, products);
+  const items = selection
+    .flatMap(({ product, variants }) =>
+      variants.map((variant) => buildFeedItem(product, variant, currency, variantDiscounts.get(numericId(variant.id)))),
+    )
+    .join('\n');
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:g="http://base.google.com/ns/1.0">
+<channel>
+  <title>BITE ME Product Feed</title>
+  <link>${SITE_URL}</link>
+  <description>BITE ME product feed for Google Merchant Center</description>
+${items}
+</channel>
+</rss>`;
+}
+
 // ─── 사이트맵 / robots.txt — 검색엔진에 공개 페이지 주소 목록 제공 ─────────────────
 // /sitemap.xml, /robots.txt 가 vercel.json rewrite로 이 함수(type=sitemap|robots)에 연결된다.
 // SITE_URL 기준이라 B2B·B2C 사이트가 각자 자기 주소로 출력한다.
@@ -496,6 +693,38 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     } catch (error) {
       console.error('[Sitemap] Error:', error);
       return res.status(500).json({ error: 'Failed to generate sitemap' });
+    }
+  }
+
+  if (req.query.type === 'gmc') {
+    // 미국몰 Merchant Center 전용 — B2B 사이트(biteme.one)에는 없는 주소로 둔다
+    if (!IS_B2C) return res.status(404).json({ error: 'Not found' });
+    try {
+      const token = await getAccessToken();
+      const [currency, products, discounts, createdAt, salesWindowDays] = await Promise.all([
+        fetchShopCurrency(token),
+        fetchAllProducts(token),
+        fetchAutoDiscounts().catch((error) => {
+          console.error('[GMC Feed] Auto discounts skipped:', error);
+          return [] as AutoDiscount[];
+        }),
+        fetchProductCreatedAt(token),
+        resolveSalesWindowDays(token),
+      ]);
+      const [sales, storefront] = await Promise.all([
+        fetchSalesCounts(token, salesWindowDays),
+        fetchStorefrontAvailability(products.map((p) => p.id), token),
+      ]);
+      const selection = selectGmcItems(products, storefront, sales, createdAt);
+      const xml = buildGmcFeedXml(selection, products, currency, discounts);
+
+      res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
+      res.setHeader('X-Feed-Sales-Window-Days', String(salesWindowDays));
+      return res.status(200).send(xml);
+    } catch (error) {
+      console.error('[GMC Feed] Error:', error);
+      return res.status(500).json({ error: 'Failed to generate GMC product feed' });
     }
   }
 

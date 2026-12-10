@@ -96,6 +96,7 @@
     { "source": "/api/shopify-analytics", "destination": "/api/analytics?type=shopify" },
     { "source": "/api/customer-analytics", "destination": "/api/analytics?type=customer" },
     { "source": "/product-feed.xml", "destination": "/api/product-feed" },
+    { "source": "/product-feed-gmc.xml", "destination": "/api/product-feed?type=gmc" },
     { "source": "/sitemap.xml", "destination": "/api/product-feed?type=sitemap" },
     { "source": "/robots.txt", "destination": "/api/product-feed?type=robots" },
     {
