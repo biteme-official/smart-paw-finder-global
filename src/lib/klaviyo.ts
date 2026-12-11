@@ -166,11 +166,11 @@ export function klaviyoIdentify(email: string) {
   push(['identify', { email: value }]);
 }
 
-// 쿠폰 구독 요청(비로그인) — 쿠폰 전용 Klaviyo 리스트(더블 옵트인)에 등록한다. Klaviyo가 확인 메일을 보내고,
-// 고객이 확인(Confirm)하면 리스트 가입 → 쿠폰 메일 흐름이 signup_offer 값으로 어떤 쿠폰을 보낼지 고른다.
+// 쿠폰 구독 요청(비로그인) — 쿠폰 전용 Klaviyo 리스트(싱글 옵트인)에 등록한다. 확인 메일 없이 바로 리스트에 가입되고,
+// 리스트 가입 → 쿠폰 메일 흐름이 signup_offer 값으로 어떤 쿠폰을 보낼지 골라 구독 즉시 쿠폰 메일을 보낸다.
 // - 로그인 고객은 이 함수 대신 Shopify 수신 동의를 켜고 klaviyoSetSignupOffer로 속성만 남긴다.
 //   (12/4 변경: Shopify→Klaviyo 동기화 리스트 = 쿠폰 리스트. 리스트에 직접 신청하면 확인 메일이 2번 간다)
-// - 이미 구독 확인된 고객은 Klaviyo가 확인 메일을 다시 보내지 않는다.
+// - 이미 리스트에 있는 고객은 새로 가입되지 않으므로 쿠폰 메일 흐름도 다시 시작되지 않는다.
 const COUPON_LIST_ID: string = import.meta.env.VITE_KLAVIYO_COUPON_LIST_ID || '';
 const KLAVIYO_REVISION = '2025-01-15';
 
@@ -215,7 +215,7 @@ export interface PopupSubmittedInfo {
   offerCode: SignupOffer;
 }
 
-// 팝업 제출 기록 — 더블 옵트인 확인 전 사람도 셀 수 있도록 Klaviyo에 "Popup Submitted" 이벤트를 남긴다.
+// 팝업 제출 기록 — 팝업으로 제출한 인원을 따로 셀 수 있도록 Klaviyo에 "Popup Submitted" 이벤트를 남긴다.
 // 구독 성공 직후 한 번 호출한다. 기다리지 않고, 실패해도 팝업·구독에 영향이 없도록 콘솔 경고만 남긴다.
 // 이벤트만 보내고 구독 정보(subscriptions)는 넣지 않으므로 수신 동의가 생기지 않는다.
 export function klaviyoPopupSubmitted(email: string, info: PopupSubmittedInfo): void {
