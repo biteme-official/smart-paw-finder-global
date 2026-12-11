@@ -10,7 +10,7 @@
 
 const B2B_SITE_ORIGIN = 'https://biteme.one';
 const OFFICE_IP = '58.72.6.180';
-const BYPASS_PATHS = new Set(['/product-feed.xml', '/robots.txt', '/sitemap.xml']);
+const BYPASS_PATHS = new Set(['/product-feed.xml', '/product-feed-gmc.xml', '/robots.txt', '/sitemap.xml']);
 
 // 피드 상품 링크에 붙이는 표시 (api/product-feed.ts 의 FEED_MARKET_PARAM 과 같은 값)
 const FEED_MARKET_PARAM = 'mkt';
