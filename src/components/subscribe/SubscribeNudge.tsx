@@ -65,7 +65,7 @@ export function SubscribeNudge({ settings, offer, source, accountEmail, onDismis
               <DialogTitle className="text-xl font-extrabold">You're in! Check your inbox</DialogTitle>
               <DialogDescription className="text-balance">
                 Your {pct} off code is on its way to your inbox.
-                Can't find it? Check your spam or promotions folder.
+                Don't see it? Check your Promotions tab.
               </DialogDescription>
             </DialogHeader>
             <button
