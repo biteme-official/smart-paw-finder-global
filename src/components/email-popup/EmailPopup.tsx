@@ -12,9 +12,9 @@ import { requestCouponSubscription } from "@/lib/subscribe-offer";
 import { klaviyoPopupSubmitted } from "@/lib/klaviyo";
 import biteMeLogo from "@/assets/bite-me-logo.png";
 
-// B2C 구독 쿠폰 팝업 (zeoy 설계안 11/4 아비브식 → 12/3 구독 확인 후 쿠폰 메일). App에서 IS_B2C_SITE일 때만 렌더링한다.
-// 이메일 입력 → Klaviyo 쿠폰 리스트 구독 요청(더블 옵트인) → "메일함 확인" 안내. 코드는 화면에 보여주지 않고,
-// 고객이 확인 메일을 승인하면 Klaviyo가 쿠폰 메일을 보낸다.
+// B2C 구독 쿠폰 팝업 (zeoy 설계안 11/4 아비브식 → 12/3 구독 확인 후 쿠폰 메일 → 싱글 옵트인, 구독 즉시 쿠폰 메일). App에서 IS_B2C_SITE일 때만 렌더링한다.
+// 이메일 입력 → Klaviyo 쿠폰 리스트 구독 요청(싱글 옵트인) → "메일함 확인" 안내. 코드는 화면에 보여주지 않고,
+// 확인 메일 없이 구독 즉시 Klaviyo가 쿠폰 메일을 보낸다.
 // 운영값(문구·이미지·대표 상품·제안 종류·노출 기간·초·일수·제외 페이지)은 전부 Shopify 메타객체 email_popup에서 온다.
 
 const STORAGE_KEY = "bm_email_popup_v1";
@@ -169,7 +169,7 @@ export function EmailPopup() {
     setView("hidden");
   };
 
-  // Klaviyo 쿠폰 리스트에 구독 요청 → 확인 메일 안내. 미리보기에서도 실제로 요청된다(확인 메일 발송)
+  // Klaviyo 쿠폰 리스트에 구독 요청 → 쿠폰 메일 안내. 미리보기에서도 실제로 요청된다(싱글 옵트인이라 쿠폰 메일이 바로 발송됨)
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!config) return;
@@ -189,7 +189,7 @@ export function EmailPopup() {
       await requestCouponSubscription(value, config.offer, "popup", config.klaviyoListId);
       write({ revealed: true });
       track("popup_submit", { offer: config.offer });
-      // 제출 인원 집계용 이벤트 (더블 옵트인 확인 전에도 남음) — 기다리지 않고, 실패해도 무시
+      // 제출 인원 집계용 이벤트 — 기다리지 않고, 실패해도 무시
       klaviyoPopupSubmitted(value, {
         popupId: `site-popup-${config.offer}`,
         offer: config.title.split("{pct}").join(config.discountLabel).replace(/\s*\n\s*/g, " "),

@@ -990,7 +990,7 @@ async function loadCategorySeason(): Promise<CategorySeasonConfig | null> {
   return picked ? { icons: picked.icons, bgColors: picked.bgColors } : null;
 }
 
-// Email Popup (Metaobject) — B2C 구독 쿠폰 팝업 운영 설정. 이메일 등록 → Klaviyo 확인 메일 → 확인한 고객에게만 쿠폰 메일.
+// Email Popup (Metaobject) — B2C 구독 쿠폰 팝업 운영 설정. 이메일 등록 → 싱글 옵트인, 구독 즉시 Klaviyo 쿠폰 메일.
 // 코드는 화면에 보여주지 않는다. 문구·이미지·제안 종류(offer)·노출 기간은 전부 Shopify 어드민 메타객체(email_popup)에서 바꾼다.
 // active='노출' + 기간 안인 항목 중 시작 일시가 가장 늦은 것을 쓴다(세일 기간 항목이 상시 항목보다 우선).
 // 사이트 팝업(show_popup)·마이페이지 창(mypage_nudge)·결제 직전 창(checkout_nudge)은 각자 칸으로 켜고 끈다(비우면 켜짐).
@@ -1078,7 +1078,7 @@ export const EMAIL_POPUP_DEFAULTS: EmailPopupConfig = {
   nudgeHideDays: 7,
   nudgeTitleFirst: 'Get {pct} off your first order',
   nudgeTitleNext: 'Get {pct} off your next order',
-  nudgeSubtitle: 'Subscribe to our emails and confirm your address. We will email you the code.',
+  nudgeSubtitle: "Subscribe to our emails and we'll send your code right away.",
   nudgeButton: 'SUBSCRIBE & GET {pct} OFF',
   offer: 'welcome10',
   discountLabel: '10%',
@@ -1086,8 +1086,8 @@ export const EMAIL_POPUP_DEFAULTS: EmailPopupConfig = {
   hideDays: 7,
   title: 'Sign up & get {pct} off\nyour first order',
   subtitle: 'Join our list for exclusive deals and new arrivals for your pup.',
-  successTitle: 'Almost there!\nCheck your inbox',
-  successMessage: 'Confirm your email and we will send your {pct} off code right away.',
+  successTitle: "You're in!\nCheck your inbox",
+  successMessage: 'Your {pct} off code is on its way to your inbox.',
   imageBadge: '',
   imageHeadline: '',
   imageButton: '',

@@ -1,5 +1,5 @@
 // B2C 구독 쿠폰 — 어떤 쿠폰을 제안할지 정하고 Klaviyo 구독 요청을 보낸다 (팝업·회원가입·마이페이지·결제 직전 공용).
-// 코드는 화면에 보여주지 않는다. Klaviyo 확인 메일을 승인한 고객에게만 쿠폰 메일이 나간다.
+// 코드는 화면에 보여주지 않는다. 싱글 옵트인이라 구독 즉시 Klaviyo 쿠폰 메일이 나간다.
 // 운영값(유도 창 켜기/끄기·문구·숨김 일수·Klaviyo 리스트 ID·세일 기간)은 Shopify 메타객체 email_popup에서 온다.
 //
 // 제안 종류
@@ -66,7 +66,7 @@ function isLoggedInEmail(email: string): boolean {
 }
 
 // 로그인 고객: 속성(signup_offer) 남기고 Shopify 수신 동의 켜기 → Shopify→Klaviyo 동기화로 쿠폰 리스트 가입 → 쿠폰 메일.
-// 비로그인(또는 다른 이메일 입력): Klaviyo 쿠폰 리스트 직접 신청(확인 메일).
+// 비로그인(또는 다른 이메일 입력): Klaviyo 쿠폰 리스트 직접 신청(싱글 옵트인, 구독 즉시 쿠폰 메일).
 export async function requestCouponSubscription(
   email: string,
   offer: SignupOffer,

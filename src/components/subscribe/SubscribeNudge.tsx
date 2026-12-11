@@ -6,7 +6,7 @@ import type { SignupOffer, SignupSource } from "@/lib/klaviyo";
 import type { EmailPopupConfig } from "@/lib/shopify";
 import { nudgeCopy, requestCouponSubscription } from "@/lib/subscribe-offer";
 
-// B2C 구독 유도 창 (마이페이지·체크아웃 직전). 코드는 보여주지 않고, Klaviyo 확인 메일 → 쿠폰 메일로 보낸다.
+// B2C 구독 유도 창 (마이페이지·체크아웃 직전). 코드는 보여주지 않고, 싱글 옵트인이라 구독 즉시 Klaviyo가 쿠폰 메일을 보낸다.
 // 로그인 고객은 계정 이메일로 바로 신청(입력칸 없음), 비로그인은 이메일 입력.
 // 문구·Klaviyo 리스트는 Shopify 메타객체 email_popup 설정(settings)에서 온다.
 
@@ -62,10 +62,10 @@ export function SubscribeNudge({ settings, offer, source, accountEmail, onDismis
         {sent ? (
           <>
             <DialogHeader>
-              <DialogTitle className="text-xl font-extrabold">Check your inbox</DialogTitle>
+              <DialogTitle className="text-xl font-extrabold">You're in! Check your inbox</DialogTitle>
               <DialogDescription className="text-balance">
-                Confirm your email and we will send your {pct} off code right away.
-                Can't find it? Check your spam or promotions folder.
+                Your {pct} off code is on its way to your inbox.
+                Don't see it? Check your Promotions tab.
               </DialogDescription>
             </DialogHeader>
             <button
