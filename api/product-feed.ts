@@ -417,6 +417,7 @@ ${items}
 // Merchant Center 계정 상품 한도(옵션 1개 = 상품 1개로 셈)를 넘지 않도록 골라 담은 피드.
 // 기존 /product-feed.xml(Meta 카탈로그 등)은 그대로 두고 따로 만든다. 항목 형식은 같다(buildFeedItem 공용).
 // 고르는 순서:
+//   0) GMC_EXCLUDED_PRODUCT_HANDLES(정책상 등록 불가 상품)는 뺀다
 //   1) 미국몰 상품 페이지가 실제로 열리고(사이트와 같은 Storefront API로 조회됨) 재고 있는 옵션이 있는 상품만
 //   2) 최근 GMC_SALES_WINDOW_DAYS일 스토어 전체 판매량 많은 상품 순 → 판매 없는 상품은 신상품 순
 //   3) 'representative' — 상품마다 대표 옵션 1개(그 상품에서 가장 많이 팔린 재고 있는 옵션, 판매 없으면 첫 번째 재고 옵션)
@@ -425,6 +426,14 @@ ${items}
 const GMC_FEED_LIMIT = 100;
 const GMC_FEED_VARIANT_MODE: 'representative' | 'all' = 'representative';
 const GMC_SALES_WINDOW_DAYS = 90;
+/**
+ * Merchant Center 정책상 미국에서 등록할 수 없는 상품 — GMC 피드에서만 뺀다(handle 기준).
+ * 빠진 자리는 아래 선택 순서대로 다음 상품이 채운다. /product-feed.xml(Meta 카탈로그 등)에는 그대로 남는다.
+ */
+const GMC_EXCLUDED_PRODUCT_HANDLES = new Set<string>([
+  // 반려동물 의약품(Pet pharmaceuticals) 정책 — 모기·진드기 기피 스프레이
+  'biteme-hate-me-plus-spray',
+]);
 /** read_all_orders 권한이 없으면 Shopify가 최근 60일 주문만 보여준다 — 그때는 60일 기준으로 낮춘다 */
 const GMC_SALES_FALLBACK_DAYS = 60;
 
@@ -559,6 +568,7 @@ function selectGmcItems(
   createdAt: Map<string, number>,
 ): GmcSelection[] {
   const candidates = products
+    .filter((product) => !GMC_EXCLUDED_PRODUCT_HANDLES.has(product.handle))
     .map((product) => {
       const sellable = storefront.get(product.id);
       const variants = product.variants.edges
