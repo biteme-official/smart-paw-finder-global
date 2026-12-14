@@ -35,7 +35,7 @@ export default function RefundPolicy() {
               <li>Items that have been used, damaged by the customer, or are missing original packaging are not eligible for return.</li>
               <li>
                 Please ship returns to our official business address:{" "}
-                <strong className="text-foreground">8F, 10 Teheran-ro 20-gil, Gangnam-gu, Seoul, Republic of Korea (Zip: 06234)</strong>.
+                <strong className="text-foreground">8F, 10 Teheran-ro 20-gil, Gangnam-gu, Seoul, Republic of Korea (Zip: 06235)</strong>.
                 Do not send returns to any other address without prior confirmation from our team.
               </li>
             </ul>
