@@ -14,9 +14,12 @@ const IS_B2C = process.env.SITE_MODE === 'b2c';
 // biteme.one 피드(Meta 카탈로그 등)는 아래 값을 쓰지 않아 기존과 완전히 같다.
 // - 상품 링크에 옵션(variant)을 붙여, 피드 가격과 상품 페이지에 보이는 옵션 가격을 맞춘다.
 // - mkt=us 는 미국 밖에서 열어도 biteme.one으로 넘기지 않는 표시 (middleware.ts 의 FEED_MARKET_PARAM 과 같은 값)
-// - checkout_link_template: Google 쇼핑에서 바로 결제 페이지로 가는 주소. {id} 자리에 g:id(= Shopify Variant ID)가 들어간다.
+// - checkout_link_template: Google 쇼핑에서 바로 결제 페이지로 가는 주소.
+//   상품마다 {id} 자리를 g:id(= Shopify Variant ID)로 미리 채운 완성 URL을 보낸다.
+//   ({id} 템플릿을 그대로 보낼 때 Merchant Center에 '잘못된 결제 URL' 경고가 떠서 바꿈 — 2026-12)
 const B2C_FEED_MARKET_QUERY = 'mkt=us';
 const B2C_CHECKOUT_LINK_TEMPLATE = 'https://shop.biteme-us.com/cart/{id}:1';
+const b2cCheckoutLink = (variantNumericId: string) => B2C_CHECKOUT_LINK_TEMPLATE.replace('{id}', variantNumericId);
 const DEFAULT_BRAND = 'BITE ME';
 const PRODUCTS_PER_PAGE = 100;
 const MAX_PAGES = 30; // 안전장치 — 최대 3,000개 상품까지 수집
@@ -380,7 +383,7 @@ function buildFeedItem(product: ShopifyProduct, variant: ShopifyVariant, currenc
     <title>${cdata(title)}</title>
     <description>${cdata(description)}</description>
     <g:link>${xmlEscape(link)}</g:link>${IS_B2C ? `
-    <g:checkout_link_template>${xmlEscape(B2C_CHECKOUT_LINK_TEMPLATE)}</g:checkout_link_template>` : ''}
+    <g:checkout_link_template>${xmlEscape(b2cCheckoutLink(variantNumericId))}</g:checkout_link_template>` : ''}
     <g:image_link>${xmlEscape(image)}</g:image_link>
     <g:availability>${availability}</g:availability>
     ${priceFields}
