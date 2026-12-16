@@ -10,15 +10,24 @@
 //                  픽셀은 _site=b2b 주문에서만 이 값을 쓴다.
 //                  결제 화면(shop.biteme-us.com)은 도메인이 달라 biteme.one 쿠키를 못 읽으므로
 //                  주문 속성으로 넘겨 B2B 사이트 방문 세션과 구매를 이어 붙인다.
+//                  biteme-us.com 주문: biteme-us.com의 _ga, _ga_LKM994B6GS 쿠키 값.
+//                  픽셀은 결제 화면 쿠키를 먼저 쓰고, 못 읽었을 때(Shop Pay 등)만 이 값을 쓴다.
+//   _landing / _landing_ref
+//                  두 사이트 모두: 세션 첫 페이지 경로 + gclid·gbraid·wbraid·utm 값, 외부 리퍼러 도메인
+//                  (src/lib/browser-utils.ts saveLanding). 픽셀이 사이트 세션을 못 이어 붙여
+//                  새 세션을 시작할 때 이 값으로 유입 경로(google / cpc 등)를 GA4에 알린다.
 // 밑줄(_)로 시작하는 속성은 결제 화면에 보이지 않는다.
 
 import { useAuthStore } from '@/stores/authStore';
 import { hasCustomerSession } from '@/lib/customer-auth';
 import { IS_B2C_SITE } from '@/lib/site';
+import { getLanding } from '@/lib/browser-utils';
 
 type CartAttribute = { key: string; value: string };
 
 const B2B_GA4_SESSION_COOKIE = '_ga_H7171JQ75N';
+const D2C_GA4_SESSION_COOKIE = '_ga_LKM994B6GS';
+const MAX_ATTRIBUTE_LENGTH = 500;
 const TAG_TIMEOUT_MS = 3000;
 
 function readCookie(name: string): string {
@@ -65,7 +74,14 @@ export async function getCheckoutTrackingAttributes(): Promise<CartAttribute[]> 
   // test 계정은 B2B 태그도 같이 갖고 있다 → 픽셀은 _test를 _site보다 먼저 본다
   const attrs: CartAttribute[] = hasTag('TEST') ? [{ key: '_test', value: '1' }] : [];
 
-  if (IS_B2C_SITE) return [{ key: '_site', value: 'b2c' }, ...attrs];
+  if (IS_B2C_SITE) {
+    return [
+      { key: '_site', value: 'b2c' },
+      ...attrs,
+      ...gaSessionAttributes(D2C_GA4_SESSION_COOKIE),
+      ...landingAttributes(),
+    ];
+  }
 
   // 태그를 못 받아 왔으면(응답 실패·빈 응답) 로그인 때 확인해 둔 B2B 여부를 쓴다
   const isB2B = loggedIn && (hasTag('B2B') || (!tags?.length && knownB2B));
@@ -73,9 +89,25 @@ export async function getCheckoutTrackingAttributes(): Promise<CartAttribute[]> 
 
   // biteme.one 방문 세션 값은 로그인·B2B 여부와 상관없이 항상 넘긴다.
   // (픽셀은 _site=b2b 주문에서만 이 값을 쓴다. 표시가 빠진 주문도 나중에 어느 세션이었는지 대조할 수 있게 남김)
+  return [...attrs, ...gaSessionAttributes(B2B_GA4_SESSION_COOKIE), ...landingAttributes()];
+}
+
+// 이 사이트 GA4의 방문자(_ga)·세션(_ga_XXXX) 쿠키 값
+function gaSessionAttributes(sessionCookie: string): CartAttribute[] {
+  const attrs: CartAttribute[] = [];
   const gaClient = readCookie('_ga');
-  const gaSession = readCookie(B2B_GA4_SESSION_COOKIE);
+  const gaSession = readCookie(sessionCookie);
   if (gaClient) attrs.push({ key: '_ga_client', value: gaClient });
   if (gaSession) attrs.push({ key: '_ga_session', value: gaSession });
+  return attrs;
+}
+
+// 세션 첫 유입 정보 (너무 긴 값은 픽셀이 쓰지 못하게 넘기지 않는다)
+function landingAttributes(): CartAttribute[] {
+  const landing = getLanding();
+  if (!landing) return [];
+  const attrs: CartAttribute[] = [];
+  if (landing.path.length <= MAX_ATTRIBUTE_LENGTH) attrs.push({ key: '_landing', value: landing.path });
+  if (landing.ref && landing.ref.length <= MAX_ATTRIBUTE_LENGTH) attrs.push({ key: '_landing_ref', value: landing.ref });
   return attrs;
 }

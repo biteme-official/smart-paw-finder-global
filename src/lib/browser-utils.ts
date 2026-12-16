@@ -41,6 +41,56 @@ export function saveUtmParams(): void {
   } catch {
     // silent
   }
+  // 첫 유입 정보도 같은 시점에 저장 (App.tsx의 기존 호출 한 곳으로 처리)
+  saveLanding();
+}
+
+// ── 첫 유입 정보 (GA4 구매 유입 경로용) ──
+// 세션의 첫 페이지 경로 + 광고·캠페인 값(gclid 등)과 외부 리퍼러를 저장해 두었다가,
+// 결제 때 주문 속성(_landing, _landing_ref)으로 넘긴다 (src/lib/checkout-tracking.ts).
+// Shopify 맞춤 픽셀이 사이트 세션을 이어 붙이지 못해 구매 이벤트로 새 세션을 시작할 때
+// 이 값을 페이지 주소·리퍼러로 보내 GA4가 유입 경로(google / cpc 등)를 분류하게 한다.
+const LANDING_KEYS = ['gclid', 'gbraid', 'wbraid', ...UTM_KEYS] as const;
+const LANDING_STORAGE_KEY = 'bm_landing';
+const OWN_HOST_PATTERN = /(^|\.)(biteme\.one|biteme-us\.com)$/i;
+
+export type Landing = { path: string; ref?: string };
+
+export function saveLanding(): void {
+  try {
+    if (sessionStorage.getItem(LANDING_STORAGE_KEY)) return; // 첫 유입만 유지
+    const current = new URLSearchParams(window.location.search);
+    const kept = new URLSearchParams();
+    LANDING_KEYS.forEach((k) => {
+      const v = current.get(k);
+      if (v) kept.set(k, v);
+    });
+    const query = kept.toString();
+    const landing: Landing = { path: window.location.pathname + (query ? `?${query}` : '') };
+
+    // 외부 사이트에서 들어온 경우만 리퍼러 저장 (주소 뒤 경로·검색어는 빼고 도메인만)
+    if (document.referrer) {
+      const ref = new URL(document.referrer);
+      if (!OWN_HOST_PATTERN.test(ref.hostname)) landing.ref = `${ref.origin}/`;
+    }
+    sessionStorage.setItem(LANDING_STORAGE_KEY, JSON.stringify(landing));
+  } catch {
+    // silent
+  }
+}
+
+export function getLanding(): Landing | null {
+  try {
+    const raw = sessionStorage.getItem(LANDING_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const { path, ref } = parsed as { path?: unknown; ref?: unknown };
+    if (typeof path !== 'string' || !path.startsWith('/')) return null;
+    return typeof ref === 'string' ? { path, ref } : { path };
+  } catch {
+    return null;
+  }
 }
 
 // Append saved UTM params to a destination URL (Shopify checkout URL)
