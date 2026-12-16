@@ -3,11 +3,12 @@ import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
 import { IS_B2C_SITE } from "@/lib/site";
 
-// 미국몰 배송 조건 — Merchant Center 배송 설정 값과 반드시 일치시킬 것 (TODO: 확정값 받으면 교체)
+// 미국몰 배송 조건 — Merchant Center 배송 설정·상품 구조화 데이터(product-jsonld)와 반드시 일치시킬 것
 const US_FREE_SHIPPING_THRESHOLD = "$75";
-const US_SHIPPING_FEE_UNDER_THRESHOLD = "[TBD: shipping fee]";
-const US_PROCESSING_TIME = "[TBD: processing time]";
-const US_DELIVERY_TIME = "[TBD: delivery time]";
+const US_SHIPPING_FEE_UNDER_THRESHOLD = "$30";
+const US_PROCESSING_TIME = "1–3 business days";
+const US_DELIVERY_TIME = "7–21 business days";
+const US_TOTAL_DELIVERY_TIME = "8–24 business days"; // 처리 + 배송 — Merchant Center 표기와 동일
 
 export default function RefundPolicy() {
   const navigate = useNavigate();
@@ -33,6 +34,7 @@ export default function RefundPolicy() {
                 <li>Orders under {US_FREE_SHIPPING_THRESHOLD} are charged a flat shipping fee of <strong className="text-foreground">{US_SHIPPING_FEE_UNDER_THRESHOLD}</strong>.</li>
                 <li>Orders are processed within <strong className="text-foreground">{US_PROCESSING_TIME}</strong> after payment confirmation.</li>
                 <li>Delivery to US addresses takes approximately <strong className="text-foreground">{US_DELIVERY_TIME}</strong> after shipment.</li>
+                <li>Total delivery time: <strong className="text-foreground">{US_TOTAL_DELIVERY_TIME}</strong>.</li>
                 <li>You will receive a tracking number by email once your order has shipped.</li>
               </ul>
             </section>
