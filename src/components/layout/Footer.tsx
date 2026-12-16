@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { IS_B2C_SITE } from "@/lib/site";
-import { SUPPORT_CHAT_URL, openSupportChat } from "@/lib/support-chat";
 
 const SUPPORT_LINKS = [
   { label: "Shipping & Returns", to: "/refund-policy" },
@@ -65,8 +64,9 @@ function AboutContactColumn() {
       <div className="space-y-1.5">
         <p className="text-xs font-semibold text-white uppercase tracking-wide">About us</p>
         <p className="text-xs text-zinc-500 leading-relaxed">
-          {/* 미국몰은 Merchant Center 사업자 정보와 같은 공식 영문 법인명 사용 (주식회사 바잇미) */}
-          {IS_B2C_SITE ? "© BITE ME INC." : "© BITE ME Co., Ltd."}
+          {/* 미국몰: Merchant Center 허위 표시 정책 대응 — 브랜드(Bite Me)와 운영 법인(BITE ME INC., 주식회사 바잇미) 관계를 첫 줄에 명시.
+              © 표기는 맨 아래 저작권 줄 한 곳으로 통일 */}
+          {IS_B2C_SITE ? "Bite Me is a brand operated by BITE ME INC." : "© BITE ME Co., Ltd."}
           <br />
           CEO: Jaeeun Kwak
           <br />
@@ -81,23 +81,33 @@ function AboutContactColumn() {
       </div>
       <div className="space-y-1.5">
         <p className="text-xs font-semibold text-white uppercase tracking-wide">Contact us</p>
-        <p className="text-xs text-zinc-500 leading-relaxed">
-          Tel: +82 70-4888-6191
-          <br />
-          Business Inquiry: mates@biteme.co.kr
-          <br />
-          {/* 고객 문의 채팅 — B2C 사이트 전용 */}
-          {IS_B2C_SITE && (
-            <>
-              Consumer Inquiry:{" "}
-              <a href={SUPPORT_CHAT_URL} onClick={openSupportChat} target="_blank" rel="noopener noreferrer" className="underline hover:text-white transition-colors">
-                Chat with us
-              </a>
-              <br />
-            </>
-          )}
-          We're here M–F 10am – 7pm KST
-        </p>
+        {IS_B2C_SITE ? (
+          // 미국몰: 비즈니스·고객 문의 이메일 공통. "Chat with us"는 외부 도메인(shop.biteme-us.com) 대신
+          // 사이트 안 /contact 페이지(이메일·전화·운영시간·채팅)로 연결
+          <p className="text-xs text-zinc-500 leading-relaxed">
+            Email:{" "}
+            <a href="mailto:mates@biteme.co.kr" className="underline hover:text-white transition-colors">
+              mates@biteme.co.kr
+            </a>
+            <br />
+            Tel: +82 70-4888-6191
+            <br />
+            Live chat:{" "}
+            <Link to="/contact" className="underline hover:text-white transition-colors">
+              Chat with us
+            </Link>
+            <br />
+            We're here M–F 10am – 7pm KST
+          </p>
+        ) : (
+          <p className="text-xs text-zinc-500 leading-relaxed">
+            Tel: +82 70-4888-6191
+            <br />
+            Business Inquiry: mates@biteme.co.kr
+            <br />
+            We're here M–F 10am – 7pm KST
+          </p>
+        )}
       </div>
     </div>
   );
@@ -126,7 +136,9 @@ export function Footer() {
 
       <div className="border-t border-zinc-800">
         <div className="w-full max-w-6xl mx-auto px-6 py-4 text-center">
-          <p className="text-xs text-zinc-500">© 2026 BITE ME. All rights reserved.</p>
+          <p className="text-xs text-zinc-500">
+            {IS_B2C_SITE ? "© 2026 BITE ME INC. All rights reserved." : "© 2026 BITE ME. All rights reserved."}
+          </p>
         </div>
       </div>
     </footer>

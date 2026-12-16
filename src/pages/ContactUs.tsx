@@ -1,7 +1,7 @@
 import { useNavigate } from "react-router-dom";
 import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
-import { Mail, MapPin, Clock, MessageCircle } from "lucide-react";
+import { Mail, MapPin, Clock, MessageCircle, Phone } from "lucide-react";
 import { SUPPORT_CHAT_URL, openSupportChat } from "@/lib/support-chat";
 import { IS_B2C_SITE } from "@/lib/site";
 import contactImage from "@/assets/contact-dog.jpg";
@@ -70,6 +70,21 @@ const ContactUs = () => {
                   mates@biteme.co.kr
                 </a>
               </li>
+
+              {/* Phone — 미국몰 전용 (Merchant Center 고객 문의 연락처: 이메일·전화·운영시간) */}
+              {IS_B2C_SITE && (
+                <li className="flex items-start gap-4">
+                  <span className="shrink-0 w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
+                    <Phone className="h-4 w-4 text-primary" />
+                  </span>
+                  <a
+                    href="tel:+827048886191"
+                    className="text-foreground hover:text-primary transition-colors leading-relaxed pt-2"
+                  >
+                    +82 70-4888-6191
+                  </a>
+                </li>
+              )}
 
               {/* Address */}
               <li className="flex items-start gap-4">
