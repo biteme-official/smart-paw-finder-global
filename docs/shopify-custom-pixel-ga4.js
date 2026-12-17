@@ -22,11 +22,14 @@
 // - 사이트 방문과 같은 사람·같은 세션으로 이어 붙인다:
 //   · D2C: 결제 화면(shop.biteme-us.com)에서 읽히는 biteme-us.com 공용 쿠키
 //          _ga → 방문자 ID(cid), _ga_LKM994B6GS → 세션 ID(sid)·세션 횟수(sct)
+//          쿠키를 못 읽으면(Shop Pay 등) _site=b2c 주문 속성 _ga_client, _ga_session 값을 쓴다.
 //   · B2B: biteme.one 쿠키는 결제 화면 도메인과 달라 읽히지 않는다.
 //          그래서 사이트가 결제 직전 biteme.one의 _ga, _ga_H7171JQ75N 값을
 //          주문 속성 _ga_client, _ga_session으로 넘기고, 픽셀은 그 값을 쓴다.
 //   세션 정보가 없을 때만(사이트를 거치지 않고 결제 화면에 바로 온 경우, biteme.one에서 산 D2C 고객 등)
-//   새 세션으로 보낸다 → 유입 경로가 (direct)/(not set)으로 잡힐 수 있다.
+//   새 세션으로 보낸다. 이때 주문 속성 _landing(첫 페이지 경로 + gclid·utm), _landing_ref(외부 리퍼러)를
+//   페이지 주소(dl)·리퍼러(dr)로 보내 GA4가 유입 경로(google / cpc 등)를 분류하게 한다.
+//   (_landing이 없는 주문은 예전처럼 (direct)/(not set)으로 잡힐 수 있다)
 // - 주문 ID를 transaction_id로 보내므로, 완료 화면 새로고침 등으로 다시 실행돼도 GA4가 중복 구매로 세지 않는다.
 // - 배송·결제 정보는 같은 결제 화면에서 고객이 고쳐 다시 제출해도 한 번만 보낸다.
 // - Shop Pay·Apple Pay 같은 간편결제는 배송·결제 입력 단계를 건너뛰므로 그 두 이벤트가 없는 구매도 정상이다.
@@ -129,15 +132,31 @@ async function saveFallback(key, value) {
   }
 }
 
-// 사이트 방문자·세션 원본 값 (B2B: 주문 속성, D2C: 결제 화면 쿠키)
+// 사이트 방문자·세션 원본 값 (B2B: 주문 속성, D2C: 결제 화면 쿠키 → 없으면 _site=b2c 주문 속성)
 async function readSiteIdentity(dest, checkout) {
+  const attrs = getAttributes(checkout);
   if (dest === 'b2b') {
-    const attrs = getAttributes(checkout);
     return { ga: attrs._ga_client || '', session: attrs._ga_session || '', from: '주문 속성' };
   }
   const sessionCookie = `_ga_${DESTINATIONS.d2c.ga4Id.replace(/^G-/, '')}`; // _ga_LKM994B6GS
   const [ga, session] = await Promise.all([readCookie('_ga'), readCookie(sessionCookie)]);
+  if (ga && parseSession(session)) return { ga, session, from: '쿠키' };
+  // biteme.one 주문의 _ga_client/_ga_session은 다른 GA4(B2B)의 세션이라 D2C에 쓰지 않는다
+  if (attrs._site === 'b2c' && attrs._ga_client && parseSession(attrs._ga_session)) {
+    return { ga: attrs._ga_client, session: attrs._ga_session, from: '주문 속성' };
+  }
   return { ga, session, from: '쿠키' };
+}
+
+// 새 세션을 시작할 때 GA4에 알릴 첫 유입 (주문 속성 _landing, _landing_ref)
+//   _landing "/product/x?gclid=...&utm_source=..." → 주문한 사이트 주소를 앞에 붙인 전체 주소
+function readLanding(checkout) {
+  const attrs = getAttributes(checkout);
+  const path = attrs._landing || '';
+  if (!path.startsWith('/')) return null;
+  const origin = attrs._site === 'b2c' ? 'https://www.biteme-us.com' : 'https://biteme.one';
+  const ref = /^https:\/\/[^/?#\s]+\/$/.test(attrs._landing_ref || '') ? attrs._landing_ref : undefined;
+  return { url: origin + path, ref };
 }
 
 // 방문자·세션 정보는 페이지마다, 보낼 곳마다 한 번만 정한다
@@ -152,12 +171,15 @@ function getIdentity(dest, checkout) {
       let identity;
       if (clientId && s) {
         // 보통의 경우: 사이트 방문자·세션을 그대로 이어 쓴다
-        identity = { cid: clientId, sid: s.sid, sct: s.sct, newSession: false, newVisitor: false };
+        identity = { cid: clientId, sid: s.sid, sct: s.sct, newSession: false, newVisitor: false, landing: null };
       } else {
         // 사이트 세션 정보가 없는 경우: 이 결제 탭 전용 세션 (한 번만 시작)
         const saved = await loadFallback(fallbackKey);
         if (saved && saved.cid && saved.sid) {
-          identity = { cid: clientId || saved.cid, sid: saved.sid, sct: saved.sct || '1', newSession: false, newVisitor: false };
+          identity = {
+            cid: clientId || saved.cid, sid: saved.sid, sct: saved.sct || '1',
+            newSession: false, newVisitor: false, landing: readLanding(checkout),
+          };
         } else {
           const now = Math.floor(Date.now() / 1000);
           identity = {
@@ -166,6 +188,8 @@ function getIdentity(dest, checkout) {
             sct: s ? s.sct : '1',
             newSession: !s,
             newVisitor: !clientId,
+            // 이 결제 탭 전용 세션은 같은 첫 유입 주소로 보낸다 (세션 유입 경로가 중간에 바뀌지 않게)
+            landing: readLanding(checkout),
           };
           await saveFallback(fallbackKey, { cid: identity.cid, sid: identity.sid, sct: identity.sct });
         }
@@ -266,11 +290,17 @@ async function send(dest, checkout, name, event, { currency, items, ...params })
     q.set('_nsi', '1');
     if (id.newVisitor) q.set('_fv', '1');
   }
-  if (doc.location && doc.location.href) q.set('dl', doc.location.href);
+  if (id.landing) {
+    // 사이트 세션을 못 이어 붙인 결제: 첫 유입 주소·리퍼러로 보내 GA4가 유입 경로를 분류하게 한다
+    q.set('dl', id.landing.url);
+    if (id.landing.ref) q.set('dr', id.landing.ref);
+  } else if (doc.location && doc.location.href) {
+    q.set('dl', doc.location.href);
+  }
   if (doc.title) q.set('dt', doc.title);
   if (nav.language) q.set('ul', String(nav.language).toLowerCase());
   if (screen.width && screen.height) q.set('sr', `${screen.width}x${screen.height}`);
-  // 유입 경로가 결제 화면으로 바뀌지 않도록 이전 페이지 주소(dr)는 보내지 않는다
+  // 사이트 세션을 이어 쓰는 경우: 유입 경로가 결제 화면으로 바뀌지 않도록 이전 페이지 주소(dr)는 보내지 않는다
   q.set('en', name);
   if (currency) q.set('cu', currency);
   if (DEBUG) {
