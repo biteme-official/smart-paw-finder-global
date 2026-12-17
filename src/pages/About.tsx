@@ -3,6 +3,7 @@ import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { ShieldCheck, Sparkles, BadgePercent, Heart } from "lucide-react";
+import { IS_B2C_SITE } from "@/lib/site";
 
 const SOCIAL_LINKS = [
   { label: "Official",  platform: "Instagram", href: "https://www.instagram.com/biteme.co.kr/" },
@@ -145,6 +146,26 @@ export default function About() {
             ))}
           </div>
         </section>
+
+        {/* 미국몰 전용: 회사 정보 — Merchant Center 허위 표시 정책 대응(브랜드–운영 법인 관계·주소·문의처 명시) */}
+        {IS_B2C_SITE && (
+          <>
+            <div className="border-t border-zinc-200 max-w-5xl mx-auto" />
+            <section className="max-w-4xl mx-auto px-6 pt-6 pb-10 md:pt-8 md:pb-14 text-center">
+              <h2 className="text-2xl font-bold text-foreground mb-4">Company Information</h2>
+              <div className="text-sm text-muted-foreground leading-relaxed space-y-1">
+                <p className="text-foreground font-medium">Bite Me is a brand operated by BITE ME INC.</p>
+                <p>8F, 10 Teheran-ro 20-gil, Gangnam-gu, Seoul 06235, Republic of Korea</p>
+                <p>
+                  Customer inquiries:{" "}
+                  <a href="mailto:mates@biteme.co.kr" className="text-primary hover:underline">
+                    mates@biteme.co.kr
+                  </a>
+                </p>
+              </div>
+            </section>
+          </>
+        )}
 
       </main>
 
