@@ -22,11 +22,14 @@
 // - 사이트 방문과 같은 사람·같은 세션으로 이어 붙인다:
 //   · D2C: 결제 화면(shop.biteme-us.com)에서 읽히는 biteme-us.com 공용 쿠키
 //          _ga → 방문자 ID(cid), _ga_LKM994B6GS → 세션 ID(sid)·세션 횟수(sct)
+//          쿠키를 못 읽으면(Shop Pay 등) _site=b2c 주문 속성 _ga_client, _ga_session 값을 쓴다.
 //   · B2B: biteme.one 쿠키는 결제 화면 도메인과 달라 읽히지 않는다.
 //          그래서 사이트가 결제 직전 biteme.one의 _ga, _ga_H7171JQ75N 값을
 //          주문 속성 _ga_client, _ga_session으로 넘기고, 픽셀은 그 값을 쓴다.
-//   세션 정보가 없을 때만(사이트를 거치지 않고 결제 화면에 바로 온 경우, biteme.one에서 산 D2C 고객 등)
-//   새 세션으로 보낸다 → 유입 경로가 (direct)/(not set)으로 잡힐 수 있다.
+//   세션 정보가 없거나 끝난 세션일 때만(사이트를 거치지 않고 결제 화면에 바로 온 경우, biteme.one에서 산 D2C 고객,
+//   마지막 활동이 30분 넘게 지난 세션, 방문자 ID 없이 세션 값만 있는 경우 등) 새 세션으로 보낸다. 이때 주문 속성 _landing(첫 페이지 경로 + gclid·utm), _landing_ref(외부 리퍼러)를
+//   페이지 주소(dl)·리퍼러(dr)로 보내 GA4가 유입 경로(google / cpc 등)를 분류하게 한다.
+//   (_landing이 없는 주문은 예전처럼 (direct)/(not set)으로 잡힐 수 있다)
 // - 주문 ID를 transaction_id로 보내므로, 완료 화면 새로고침 등으로 다시 실행돼도 GA4가 중복 구매로 세지 않는다.
 // - 배송·결제 정보는 같은 결제 화면에서 고객이 고쳐 다시 제출해도 한 번만 보낸다.
 // - Shop Pay·Apple Pay 같은 간편결제는 배송·결제 입력 단계를 건너뛰므로 그 두 이벤트가 없는 구매도 정상이다.
@@ -83,6 +86,8 @@ function parseClientId(ga) {
 // _ga_XXXX → { sid: 세션 ID, sct: 세션 횟수 }
 //   새 형식 "GS2.1.s1700000000$o3$g1$t1700000100$j0$l0$h0"
 //   옛 형식 "GS1.1.1700000000.3.1.1700000100.0.0.0"
+// 세션 쿠키 값 → { sid, sct, t(마지막 활동 시각, 초) }
+//   GS2.1.s<sid>$o<sct>$g<참여>$t<시각>...   /   GS1.1.<sid>.<sct>.<참여>.<시각>...
 function parseSession(value) {
   if (!value) return null;
   if (value.startsWith('GS2.')) {
@@ -90,10 +95,20 @@ function parseSession(value) {
     value.split('.').slice(2).join('.').split('$').forEach((f) => {
       if (f) fields[f[0]] = f.slice(1);
     });
-    return fields.s ? { sid: fields.s, sct: fields.o || '1' } : null;
+    return fields.s ? { sid: fields.s, sct: fields.o || '1', t: Number(fields.t) || 0 } : null;
   }
   const parts = value.split('.');
-  return parts.length >= 4 && parts[2] ? { sid: parts[2], sct: parts[3] || '1' } : null;
+  return parts.length >= 4 && parts[2] ? { sid: parts[2], sct: parts[3] || '1', t: Number(parts[5]) || 0 } : null;
+}
+
+// GA4 세션은 30분 동안 활동이 없으면 끝난다. 마지막 활동 시각이 그보다 오래된 세션 값은 쓰지 않는다
+// (예: 장바구니를 만든 뒤 이탈 → 다음 날 Shop Pay로 결제하면 주문 속성의 어제 세션에 구매가 붙는다)
+const SESSION_TIMEOUT_SEC = 30 * 60;
+function liveSession(value) {
+  const s = parseSession(value);
+  if (!s) return null;
+  if (s.t && Math.floor(Date.now() / 1000) - s.t > SESSION_TIMEOUT_SEC) return null;
+  return s;
 }
 
 function getAttributes(checkout) {
@@ -129,15 +144,35 @@ async function saveFallback(key, value) {
   }
 }
 
-// 사이트 방문자·세션 원본 값 (B2B: 주문 속성, D2C: 결제 화면 쿠키)
+// 사이트 방문자·세션 원본 값 (B2B: 주문 속성, D2C: 결제 화면 쿠키 → 없으면 _site=b2c 주문 속성)
 async function readSiteIdentity(dest, checkout) {
+  const attrs = getAttributes(checkout);
   if (dest === 'b2b') {
-    const attrs = getAttributes(checkout);
     return { ga: attrs._ga_client || '', session: attrs._ga_session || '', from: '주문 속성' };
   }
   const sessionCookie = `_ga_${DESTINATIONS.d2c.ga4Id.replace(/^G-/, '')}`; // _ga_LKM994B6GS
   const [ga, session] = await Promise.all([readCookie('_ga'), readCookie(sessionCookie)]);
+  if (ga && liveSession(session)) return { ga, session, from: '쿠키' };
+  // biteme.one 주문의 _ga_client/_ga_session은 다른 GA4(B2B)의 세션이라 D2C에 쓰지 않는다
+  if (attrs._site === 'b2c' && attrs._ga_client && liveSession(attrs._ga_session)) {
+    return { ga: attrs._ga_client, session: attrs._ga_session, from: '주문 속성' };
+  }
+  // 이어 쓸 세션이 없어도 방문자 ID는 살린다 (새 세션을 같은 방문자로 시작)
+  if (!ga && attrs._site === 'b2c' && attrs._ga_client) {
+    return { ga: attrs._ga_client, session: attrs._ga_session, from: '주문 속성' };
+  }
   return { ga, session, from: '쿠키' };
+}
+
+// 새 세션을 시작할 때 GA4에 알릴 첫 유입 (주문 속성 _landing, _landing_ref)
+//   _landing "/product/x?gclid=...&utm_source=..." → 주문한 사이트 주소를 앞에 붙인 전체 주소
+function readLanding(checkout) {
+  const attrs = getAttributes(checkout);
+  const path = attrs._landing || '';
+  if (!path.startsWith('/')) return null;
+  const origin = attrs._site === 'b2c' ? 'https://www.biteme-us.com' : 'https://biteme.one';
+  const ref = /^https:\/\/[^/?#\s]+\/$/.test(attrs._landing_ref || '') ? attrs._landing_ref : undefined;
+  return { url: origin + path, ref };
 }
 
 // 방문자·세션 정보는 페이지마다, 보낼 곳마다 한 번만 정한다
@@ -148,24 +183,34 @@ function getIdentity(dest, checkout) {
       const { fallbackKey } = DESTINATIONS[dest];
       const site = await readSiteIdentity(dest, checkout);
       const clientId = parseClientId(site.ga);
-      const s = parseSession(site.session);
+      // 30분 넘게 활동이 없던 세션 값은 버리고 새 세션으로 보낸다
+      const s = clientId ? liveSession(site.session) : null;
       let identity;
       if (clientId && s) {
-        // 보통의 경우: 사이트 방문자·세션을 그대로 이어 쓴다
-        identity = { cid: clientId, sid: s.sid, sct: s.sct, newSession: false, newVisitor: false };
+        // 보통의 경우: 사이트 방문자·세션을 그대로 이어 쓴다 (유입 경로는 사이트 세션 것 그대로 — landing 보내지 않음)
+        identity = { cid: clientId, sid: s.sid, sct: s.sct, newSession: false, newVisitor: false, landing: null };
       } else {
-        // 사이트 세션 정보가 없는 경우: 이 결제 탭 전용 세션 (한 번만 시작)
+        // 이어 쓸 사이트 세션이 없는 경우: 이 결제 탭 전용 새 세션 (한 번만 시작)
+        // 방문자 ID 없이 사이트 세션 ID만 쓰면 엉뚱한 세션 중간에 새 유입 경로가 끼어들므로, 세션은 항상 새로 만든다.
         const saved = await loadFallback(fallbackKey);
         if (saved && saved.cid && saved.sid) {
-          identity = { cid: clientId || saved.cid, sid: saved.sid, sct: saved.sct || '1', newSession: false, newVisitor: false };
+          // 같은 결제 탭의 다음 페이지(완료 화면 등): 앞에서 시작한 세션·방문자를 그대로 이어 쓴다.
+          // 이 세션은 첫 유입 주소로 시작했으므로, 유입 경로가 중간에 바뀌지 않게 같은 주소를 계속 보낸다
+          identity = {
+            cid: saved.cid, sid: saved.sid, sct: saved.sct || '1',
+            newSession: false, newVisitor: false, landing: readLanding(checkout),
+          };
         } else {
           const now = Math.floor(Date.now() / 1000);
+          const prev = parseSession(site.session); // 끝난 사이트 세션이면 세션 횟수만 이어서 +1
           identity = {
             cid: clientId || `${Math.floor(Math.random() * 2147483647)}.${now}`,
-            sid: s ? s.sid : String(now),
-            sct: s ? s.sct : '1',
-            newSession: !s,
+            sid: String(now),
+            sct: clientId && prev ? String((Number(prev.sct) || 0) + 1) : '1',
+            newSession: true,
             newVisitor: !clientId,
+            // 새 세션을 시작할 때만 첫 유입 주소·리퍼러를 보낸다
+            landing: readLanding(checkout),
           };
           await saveFallback(fallbackKey, { cid: identity.cid, sid: identity.sid, sct: identity.sct });
         }
@@ -266,11 +311,17 @@ async function send(dest, checkout, name, event, { currency, items, ...params })
     q.set('_nsi', '1');
     if (id.newVisitor) q.set('_fv', '1');
   }
-  if (doc.location && doc.location.href) q.set('dl', doc.location.href);
+  if (id.landing) {
+    // 사이트 세션을 못 이어 붙인 결제: 첫 유입 주소·리퍼러로 보내 GA4가 유입 경로를 분류하게 한다
+    q.set('dl', id.landing.url);
+    if (id.landing.ref) q.set('dr', id.landing.ref);
+  } else if (doc.location && doc.location.href) {
+    q.set('dl', doc.location.href);
+  }
   if (doc.title) q.set('dt', doc.title);
   if (nav.language) q.set('ul', String(nav.language).toLowerCase());
   if (screen.width && screen.height) q.set('sr', `${screen.width}x${screen.height}`);
-  // 유입 경로가 결제 화면으로 바뀌지 않도록 이전 페이지 주소(dr)는 보내지 않는다
+  // 사이트 세션을 이어 쓰는 경우: 유입 경로가 결제 화면으로 바뀌지 않도록 이전 페이지 주소(dr)는 보내지 않는다
   q.set('en', name);
   if (currency) q.set('cu', currency);
   if (DEBUG) {
