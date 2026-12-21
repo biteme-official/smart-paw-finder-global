@@ -7,9 +7,11 @@ import { ProductCard } from "@/components/shop/ProductCard";
 import { useAutoDiscounts } from "@/lib/autoDiscount";
 
 const MAX_PRODUCTS = 20;
+// 상품이 이보다 적으면 칸을 숨긴다 — 1~3개만 걸린 소규모 할인은 홈 칸으로 보여주지 않음
+const MIN_PRODUCTS = 4;
 
 // 홈 SALE 칸 — Shopify 자동 할인이 걸린 상품을 할인율 큰 순으로 모아 보여준다.
-// 할인이 없으면 칸이 숨고, 제목은 진행 중인 행사 배지를 따른다 (CHRISTMAS → "CHRISTMAS SALE").
+// 할인 상품이 MIN_PRODUCTS개 미만이면 칸이 숨고, 제목은 진행 중인 행사 배지를 따른다 (CHRISTMAS → "CHRISTMAS SALE").
 export function SaleProducts() {
   const navigate = useNavigate();
   const { saleProductIds, mainBadge } = useAutoDiscounts();
@@ -69,7 +71,7 @@ export function SaleProducts() {
     el.scrollBy({ left: direction === "left" ? -el.clientWidth : el.clientWidth, behavior: "smooth" });
   };
 
-  if (products.length === 0) return null;
+  if (products.length < MIN_PRODUCTS) return null;
 
   const title = mainBadge && mainBadge !== "SALE" ? (mainBadge.includes("SALE") ? mainBadge : `${mainBadge} SALE`) : "SALE";
 
