@@ -71,7 +71,6 @@ export type Landing = { path: string; ref?: string };
 
 export function saveLanding(): void {
   try {
-    if (sessionStorage.getItem(LANDING_STORAGE_KEY)) return; // 첫 유입만 유지
     const current = new URLSearchParams(window.location.search);
     const kept = new URLSearchParams();
     LANDING_KEYS.forEach((k) => {
@@ -79,10 +78,15 @@ export function saveLanding(): void {
       if (v) kept.set(k, v);
     });
     const query = kept.toString();
-    const landing: Landing = { path: window.location.pathname + (query ? `?${query}` : '') };
-
     // 외부 사이트에서 들어온 경우만 리퍼러 저장 (주소 뒤 경로·검색어는 빼고 도메인만)
     const ref = externalReferrer();
+
+    // 이 탭의 첫 페이지는 저장하고, 이후에는 새 유입(광고 클릭 ID·UTM 또는 외부 리퍼러)일 때만 덮어쓴다.
+    // sessionStorage는 탭이 살아 있는 동안 유지되므로, 같은 탭에서 나중에 광고를 클릭해 다시 들어온 경우
+    // 처음 직접 방문 값이 남아 구매가 (direct)로 잡히지 않게 한다 (saveTouches의 last와 같은 기준)
+    if (sessionStorage.getItem(LANDING_STORAGE_KEY) && !query && !ref) return;
+
+    const landing: Landing = { path: window.location.pathname + (query ? `?${query}` : '') };
     if (ref) landing.ref = ref;
     sessionStorage.setItem(LANDING_STORAGE_KEY, JSON.stringify(landing));
   } catch {
