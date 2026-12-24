@@ -15,6 +15,10 @@
     {
       "path": "/api/affiliate-program?action=sync",
       "schedule": "0 * * * *"
+    },
+    {
+      "path": "/api/food-catalog-sync",
+      "schedule": "10 * * * *"
     }
   ],
   "headers": [
