@@ -89,6 +89,8 @@ interface ShopifyProduct {
   descriptionHtml: string;
   vendor: string;
   productType: string;
+  /** Shopify 마켓 카탈로그에서 미국에 공개된 상품인지 (푸드는 제외됨) */
+  publishedInContext: boolean;
   featuredImage: { url: string } | null;
   variants: { edges: { node: ShopifyVariant }[] };
 }
@@ -105,6 +107,7 @@ const PRODUCT_FEED_QUERY = `
           descriptionHtml
           vendor
           productType
+          publishedInContext(context: { country: US })
           featuredImage { url }
           variants(first: 100) {
             edges {
@@ -140,6 +143,8 @@ async function fetchAllProducts(token: string): Promise<ShopifyProduct[]> {
     const json = await adminGraphQL(token, PRODUCT_FEED_QUERY, { cursor, perPage: PRODUCTS_PER_PAGE });
     const connection = json.data?.products;
     for (const edge of connection?.edges ?? []) {
+      // 미국몰 피드에는 미국에서 숨긴 상품(푸드)을 넣지 않는다 — 상품 페이지가 열리지 않기 때문
+      if (IS_B2C && !edge.node.publishedInContext) continue;
       products.push(edge.node);
     }
     hasNextPage = connection?.pageInfo?.hasNextPage ?? false;
@@ -647,7 +652,7 @@ const SITEMAP_QUERY = `
   query SitemapProducts($cursor: String) {
     products(first: 250, after: $cursor, query: "status:active") {
       pageInfo { hasNextPage endCursor }
-      edges { node { handle updatedAt } }
+      edges { node { handle updatedAt publishedInContext(context: { country: US }) } }
     }
   }
 `;
@@ -658,7 +663,10 @@ async function fetchSitemapProducts(token: string): Promise<{ handle: string; up
   for (let page = 0; page < MAX_PAGES; page++) {
     const json = await adminGraphQL(token, SITEMAP_QUERY, { cursor });
     const connection = json.data?.products;
-    for (const edge of connection?.edges ?? []) items.push(edge.node);
+    for (const edge of connection?.edges ?? []) {
+      if (IS_B2C && !edge.node.publishedInContext) continue;
+      items.push(edge.node);
+    }
     if (!connection?.pageInfo?.hasNextPage) break;
     cursor = connection.pageInfo.endCursor;
   }

@@ -17,6 +17,7 @@ import { formatPrice } from "@/lib/shopify";
 import { useAuthStore } from "@/stores/authStore";
 import { useAutoDiscounts } from "@/lib/autoDiscount";
 import { IS_B2C_SITE } from "@/lib/site";
+import { FoodShippingNotice } from "@/components/product/FoodShippingNotice";
 import { useCartDiscountPreview } from "@/hooks/useCartDiscountPreview";
 
 // Shopify 'business' 자동 할인 최소 금액 (Checkout.tsx와 동일)
@@ -381,6 +382,7 @@ export const CartDrawer = ({ open: controlledOpen, onOpenChange, showTrigger = t
               </div>
 
               <div className="flex-shrink-0 space-y-4 pt-4 border-t mt-4">
+                <FoodShippingNotice productIds={checkoutItems.map((item) => item.product.node.id)} />
                 {useAuthStore.getState().isB2B && autoDiscountedTotal < B2B_MIN_ORDER && (
                   <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3">
                     <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5 text-amber-600" />

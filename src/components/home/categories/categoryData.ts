@@ -1,4 +1,5 @@
 import { LayoutGrid, ToyBrick, Bone, Shirt, Footprints, ShoppingBasket, Cat, Heart, type LucideIcon } from "lucide-react";
+import { useFoodRegionStore } from "@/lib/food-region";
 
 export interface CategoryDef {
   label: string;
@@ -24,3 +25,9 @@ export const CATEGORY_DEFS: CategoryDef[] = [
   { label: "Cat",          icon: Cat,            bgClass: "bg-amber-100",   iconClass: "text-orange-500",   activeBorderClass: "border-amber-300",   handle: "cat" },
   { label: "Pet Parents",  icon: Heart,          bgClass: "bg-pink-100",    iconClass: "text-pink-500",     activeBorderClass: "border-pink-300",    handle: "for-pet-parents" },
 ];
+
+/** 북미·유럽 접속에서는 Food 카테고리를 뺀다 (도매 고객 제외) */
+export function useVisibleCategories(): CategoryDef[] {
+  const restricted = useFoodRegionStore((s) => s.restricted);
+  return restricted ? CATEGORY_DEFS.filter((c) => c.handle !== "food") : CATEGORY_DEFS;
+}

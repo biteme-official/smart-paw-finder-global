@@ -9,6 +9,7 @@ import { saveUtmParams, saveFbclid } from "@/lib/browser-utils";
 import { useAuthStore, fetchB2BDiscountRate } from "@/stores/authStore";
 import { isLoggedIn as isCustomerSessionValid } from "@/lib/customer-auth";
 import { IS_B2C_SITE } from "@/lib/site";
+import { rememberWholesale } from "@/lib/food-region";
 import Index from "./pages/Index";
 import ProductDetail from "./pages/ProductDetail";
 import CheckoutReturn from "./pages/CheckoutReturn";
@@ -98,6 +99,10 @@ function B2BDiscountSync() {
         const tags: string[] = data.tags || [];
         const b2b = tags.some(t => t.toUpperCase() === 'B2B');
         useAuthStore.getState().setB2B(b2b);
+        if (rememberWholesale(b2b)) {
+          window.location.reload();
+          return;
+        }
         if (b2b) fetchB2BDiscountRate();
       })
       .catch(() => {});

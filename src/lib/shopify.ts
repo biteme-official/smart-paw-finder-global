@@ -4,6 +4,7 @@ import { createStorefrontCustomerToken, clearStorefrontCustomerToken } from '@/l
 import { useAuthStore } from '@/stores/authStore';
 import { isLoggedIn as isCustomerLoggedIn } from '@/lib/customer-auth';
 import { IS_B2C_SITE } from '@/lib/site';
+import { syncFoodRestriction, wholesaleHeader } from '@/lib/food-region';
 import { getAttributionCartAttributes } from '@/lib/affiliate';
 import type { SignupOffer } from '@/lib/klaviyo';
 import { getCheckoutTrackingAttributes } from '@/lib/checkout-tracking';
@@ -74,12 +75,15 @@ export async function storefrontApiRequest(query: string, variables: Record<stri
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
+      ...wholesaleHeader(),
     },
     body: JSON.stringify({
       query,
       variables,
     }),
   });
+
+  syncFoodRestriction(response.headers.get('X-Food-Restricted'));
 
   if (response.status === 402) {
     toast.error("Shopify: Payment required", {
@@ -473,7 +477,7 @@ const GET_COLLECTION_IDS_QUERY = `
   }
 `;
 
-async function fetchCollectionProductIds(handle: string): Promise<Set<string>> {
+export async function fetchCollectionProductIds(handle: string): Promise<Set<string>> {
   const ids = new Set<string>();
   let after: string | undefined;
   while (true) {

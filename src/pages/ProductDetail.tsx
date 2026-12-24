@@ -22,6 +22,7 @@ import { decorateWithGaLinker, appendUtmToUrl } from "@/lib/browser-utils";
 import { CartDrawer } from "@/components/cart/CartDrawer";
 import { Footer } from "@/components/layout/Footer";
 import { RecommendedProducts } from "@/components/product/RecommendedProducts";
+import { FoodShippingNotice } from "@/components/product/FoodShippingNotice";
 import { ReviewWidget } from "@/components/product/ReviewWidget";
 import { GeoDetail, GEO_DETAIL_HANDLES } from "@/components/product/GeoDetail";
 import { ScrollToTop } from "@/components/ui/ScrollToTop";
@@ -617,6 +618,7 @@ export default function ProductDetail() {
           <div className="flex items-baseline gap-2">
             <PriceTag amount={price.amount} currencyCode={price.currencyCode} variantId={selectedVariant?.id} productId={product.id} className="text-2xl font-bold text-foreground" originalClassName="text-base" />
           </div>
+          <FoodShippingNotice productIds={[product.id]} className="mt-3" />
         </div>
 
         {/* Options Selectors */}
