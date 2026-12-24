@@ -1,4 +1,5 @@
 import type { Connect } from 'vite';
+import { foodRestrictedCountry, withCountryContext } from '../api/shopify';
 
 let cachedToken: string | null = null;
 let tokenExpiresAt: number = 0;
@@ -63,7 +64,19 @@ async function readBody(req: Connect.IncomingMessage): Promise<string> {
 
 async function handleStorefrontProxy(req: Connect.IncomingMessage, res: any, useAdmin = false) {
   try {
-    const body = await readBody(req);
+    let body = await readBody(req);
+    // 로컬 확인용: FOOD_TEST_COUNTRY=US 처럼 지정하면 그 나라에서 접속한 것처럼 동작한다
+    const restrictedCountry = useAdmin
+      ? null
+      : foodRestrictedCountry({
+          isB2C: process.env.VITE_SITE_MODE === 'b2c',
+          ipCountry: process.env.FOOD_TEST_COUNTRY,
+          isWholesale: req.headers['x-wholesale'] === '1',
+        });
+    if (restrictedCountry) {
+      const parsed = JSON.parse(body) as { query: string };
+      body = JSON.stringify({ ...parsed, query: withCountryContext(parsed.query, restrictedCountry) });
+    }
     const shop = process.env.VITE_SHOPIFY_STORE_DOMAIN || 'lovable-project-lbgum.myshopify.com';
     const endpoint = useAdmin
       ? `https://${shop}/admin/api/2025-07/graphql.json`
@@ -92,6 +105,7 @@ async function handleStorefrontProxy(req: Connect.IncomingMessage, res: any, use
     res.writeHead(shopifyResponse.status, {
       'Content-Type': 'application/json',
       'Access-Control-Allow-Origin': '*',
+      'X-Food-Restricted': restrictedCountry ? '1' : '0',
     });
     res.end(responseData);
   } catch (error) {

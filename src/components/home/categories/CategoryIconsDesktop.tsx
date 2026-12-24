@@ -1,4 +1,4 @@
-import { CATEGORY_DEFS } from "./categoryData";
+import { useVisibleCategories } from "./categoryData";
 import { useCategorySeason } from "./seasonal/categorySeason";
 
 interface CategoryIconsDesktopProps {
@@ -19,11 +19,12 @@ export function CategoryIconsDesktop({ onSelect, selectedHandle, showTitle = tru
   // 시즌 아이콘: 홈(Our Categories)과 카테고리 페이지 상단 compact 내비가 같은 설정을 따른다
   // (어느 사이트에 보일지는 어드민 category_season 의 사이트 칸 — 공통/B2C/B2B)
   const { loading, season } = useCategorySeason(true);
+  const categories = useVisibleCategories();
   return (
     <section className="hidden md:block mt-8 px-4">
       {showTitle && <h2 className="text-xl font-bold text-foreground text-center mb-8">Our Categories</h2>}
       <div className={`flex items-start max-w-7xl mx-auto ${compact ? "justify-center gap-8" : "gap-4"}`}>
-        {CATEGORY_DEFS.map(({ label, icon: Icon, bgClass, iconClass, activeBorderClass, handle }, i) => {
+        {categories.map(({ label, icon: Icon, bgClass, iconClass, activeBorderClass, handle }, i) => {
           const isActive = selectedHandle !== undefined && handle === selectedHandle;
           const seasonIcon = season?.icons[handle];
           return (

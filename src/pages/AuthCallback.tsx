@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { handleCallback, getAccessToken } from '@/lib/customer-auth';
 import { IS_B2C_SITE } from '@/lib/site';
+import { rememberWholesale } from '@/lib/food-region';
 import { fetchCustomerAccount, createStorefrontCustomerToken } from '@/lib/customer-account';
 import { useAuthStore, fetchB2BDiscountRate } from '@/stores/authStore';
 import { toast } from 'sonner';
@@ -82,6 +83,7 @@ export default function AuthCallback() {
               const tags: string[] = tagData.tags || [];
               const isB2B = tags.some((t) => t.toUpperCase() === 'B2B');
               useAuthStore.getState().setB2B(isB2B);
+              rememberWholesale(isB2B);
               if (isB2B) fetchB2BDiscountRate();
             } catch {
               // Non-fatal: tag check failed

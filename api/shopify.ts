@@ -269,6 +269,39 @@ async function handleOG(req: VercelRequest, res: VercelResponse): Promise<void> 
 }
 // ─── End OG Tag Generation ────────────────────────────────────────────────────
 
+// ─── 북미·유럽 푸드 숨김 ──────────────────────────────────────────────────────
+// 어떤 상품을 숨길지는 Shopify 마켓 카탈로그("Food 제외 (북미·유럽)")가 정한다.
+// 여기서는 접속 국가를 상품 조회에 넘기기만 한다 — 결제 차단은 Shopify가 배송지 국가로 따로 한다.
+// 국가 목록은 Shopify에서 카탈로그를 연결한 마켓의 국가와 맞춰 둘 것.
+const FOOD_RESTRICTED_COUNTRIES = new Set([
+  // 북미
+  'US', 'CA',
+  // EU
+  'AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GR', 'HU', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT',
+  'NL', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK',
+  // 영국·그 외 유럽
+  'GB', 'AD', 'AL', 'AX', 'BA', 'BY', 'CH', 'FO', 'GG', 'GI', 'IM', 'IS', 'JE', 'LI', 'MC', 'MD', 'ME', 'MK', 'NO', 'RS',
+  'RU', 'SJ', 'SM', 'UA', 'VA', 'XK',
+]);
+
+/**
+ * 푸드를 숨겨야 하는 접속이면 국가 코드, 아니면 null.
+ * - 미국몰(B2C)은 접속 위치와 상관없이 항상 미국 기준
+ * - biteme.one은 도매 고객이면 숨기지 않는다 (한국 배송지로는 주문할 수 있으므로)
+ */
+export function foodRestrictedCountry(opts: { isB2C: boolean; ipCountry?: string; isWholesale: boolean }): string | null {
+  if (opts.isB2C) return 'US';
+  if (opts.isWholesale) return null;
+  const country = (opts.ipCountry || '').toUpperCase();
+  return FOOD_RESTRICTED_COUNTRIES.has(country) ? country : null;
+}
+
+/** 조회(query)에만 국가를 붙인다. 장바구니·고객 정보 변경(mutation)은 그대로 둔다. */
+export function withCountryContext(query: string, country: string): string {
+  if (query.includes('@inContext')) return query;
+  return query.replace(/^(\s*query\b[^({]*(?:\([^)]*\))?)\s*\{/, `$1 @inContext(country: ${country}) {`);
+}
+
 let cachedToken: string | null = null;
 let tokenExpiresAt: number = 0;
 
@@ -367,12 +400,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (buyerIp) headers['Shopify-Storefront-Buyer-IP'] = buyerIp;
     }
 
+    const restrictedCountry = isAdmin
+      ? null
+      : foodRestrictedCountry({
+          isB2C: process.env.SITE_MODE === 'b2c',
+          ipCountry: String(req.headers['x-vercel-ip-country'] || ''),
+          isWholesale: req.headers['x-wholesale'] === '1',
+        });
+    const body = restrictedCountry && typeof req.body?.query === 'string'
+      ? { ...req.body, query: withCountryContext(req.body.query, restrictedCountry) }
+      : req.body;
+    if (!isAdmin) res.setHeader('X-Food-Restricted', restrictedCountry ? '1' : '0');
+
     const shopifyResponse = await fetch(
       endpoint,
       {
         method: 'POST',
         headers,
-        body: JSON.stringify(req.body),
+        body: JSON.stringify(body),
       }
     );
 
